@@ -1,0 +1,93 @@
+@import '@fontsource-variable/nunito';
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Nunito Variable', ui-sans-serif, system-ui, sans-serif;
+
+  --color-bg: #f9f6ff;
+  --color-surface: #ffffff;
+  --color-muted: #f0eafb;
+  --color-line: #e6dcf5;
+
+  --color-ink: #2a2240;
+  --color-ink-soft: #6b6080;
+
+  --color-lila-50: #f6f1ff;
+  --color-lila-100: #ede4fd;
+  --color-lila-200: #d9c8f6;
+  --color-lila-300: #c3aaee;
+  --color-lila-400: #a989e0;
+  --color-lila-500: #8d6cd0;
+  --color-lila-600: #6e4fa8;
+  --color-lila-700: #573d87;
+
+  --color-rosa: #e8a0c8;
+  --color-ok: #2f9e6e;
+  --color-ok-soft: #e3f6ec;
+  --color-warn: #b7791f;
+  --color-warn-soft: #fdf3e1;
+  --color-bad: #c9485b;
+  --color-bad-soft: #fbe7ea;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: -400px 0;
+  }
+  100% {
+    background-position: 400px 0;
+  }
+}
+
+.skeleton {
+  background: linear-gradient(90deg, #efe8fb 0px, #f8f4ff 80px, #efe8fb 160px);
+  background-size: 800px 100%;
+  animation: shimmer 1.2s infinite linear;
+  border-radius: 10px;
+}
+
+/* Only the ticket (80 mm) or the quote is printed, never the app around it. */
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+  .print-area,
+  .print-area *,
+  .print-quote,
+  .print-quote * {
+    visibility: visible !important;
+  }
+  .print-area {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 80mm;
+    box-shadow: none !important;
+    page: ticket;
+  }
+  .print-quote {
+    position: absolute;
+    inset: 0;
+    box-shadow: none !important;
+  }
+  @page ticket {
+    size: 80mm auto;
+    margin: 0;
+  }
+}

@@ -1,0 +1,53 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { api } from './mock/db'
+
+/** One place for every cache key, so invalidation never misses one. */
+export const qk = {
+  products: ['products'] as const,
+  sales: ['sales'] as const,
+  quotes: ['quotes'] as const,
+  quote: (id: string) => ['quotes', id] as const,
+  transfers: ['transfers'] as const,
+  purchases: ['purchases'] as const,
+  customers: ['customers'] as const,
+  credit: ['credit'] as const,
+  receivables: ['receivables'] as const,
+  expenses: ['expenses'] as const,
+  cashSessions: ['cash', 'sessions'] as const,
+  cashSummary: (id: string) => ['cash', 'summary', id] as const,
+  collections: ['collections'] as const,
+  audit: ['audit'] as const,
+  kardex: (variantId: string) => ['kardex', variantId] as const,
+}
+
+export const useProducts = () => useQuery({ queryKey: qk.products, queryFn: api.products })
+export const useSales = () => useQuery({ queryKey: qk.sales, queryFn: api.sales })
+export const useQuotes = () => useQuery({ queryKey: qk.quotes, queryFn: api.quotes })
+export const useQuote = (id: string) => useQuery({ queryKey: qk.quote(id), queryFn: () => api.quote(id) })
+export const useTransfers = () => useQuery({ queryKey: qk.transfers, queryFn: api.transfers })
+export const usePurchases = () => useQuery({ queryKey: qk.purchases, queryFn: api.purchases })
+export const useCustomers = () => useQuery({ queryKey: qk.customers, queryFn: api.customers })
+export const useCreditMovements = () => useQuery({ queryKey: qk.credit, queryFn: api.creditMovements })
+export const useReceivables = () => useQuery({ queryKey: qk.receivables, queryFn: api.receivables })
+export const useExpenses = () => useQuery({ queryKey: qk.expenses, queryFn: api.expenses })
+export const useCashSessions = () => useQuery({ queryKey: qk.cashSessions, queryFn: api.cashSessions })
+export const useCashSummary = (id: string | undefined) =>
+  useQuery({ queryKey: qk.cashSummary(id ?? ''), queryFn: () => api.cashSummary(id!), enabled: !!id })
+export const useCollections = () => useQuery({ queryKey: qk.collections, queryFn: api.collections })
+export const useAudit = () => useQuery({ queryKey: qk.audit, queryFn: api.audit })
+export const useKardex = (variantId: string | null) =>
+  useQuery({ queryKey: qk.kardex(variantId ?? ''), queryFn: () => api.kardex(variantId!), enabled: !!variantId })
+
+/**
+ * Mutation helper: after success, invalidate the listed caches.
+ * networkMode 'always' because the demo backend is local (local-first);
+ * the DIAN step itself decides what to do when there is no internet.
+ */
+export function useAction<TVars, TResult>(fn: (vars: TVars) => Promise<TResult>, invalidate: readonly (readonly unknown[])[]) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: fn,
+    networkMode: 'always',
+    onSuccess: () => Promise.all(invalidate.map(queryKey => qc.invalidateQueries({ queryKey }))),
+  })
+}
