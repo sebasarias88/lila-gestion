@@ -1,0 +1,128 @@
+import type { Env } from '../env'
+import { errorResponse, isSameOrigin, json, takeQuota } from '../http'
+import { manualFor, type Role } from './manual'
+
+/*
+ * Help assistant ("Ayuda"). Answers how to use the system with the manual of
+ * the person's role. Runs on Cloudflare Workers AI: no extra account or key,
+ * free daily allowance, and questions are not used to train models.
+ * Nothing of the conversation is stored.
+ */
+
+// Gemma handles Spanish well and is cheap: a question costs ~50 neurons,
+// so the free 10,000 per day are a few hundred questions.
+const DEFAULT_MODEL = '@cf/google/gemma-4-26b-a4b-it'
+const FALLBACK_MODEL = '@cf/qwen/qwen3-30b-a3b-fp8'
+const MAX_MESSAGES = 10
+const MAX_CHARS = 800
+const DAILY_LIMIT = 40
+
+const ROLE_NAMES: Record<Role, string> = { owner: 'dueña', seller: 'vendedora' }
+const BRANCHES: Record<string, string> = { armenia: 'Armenia', quimbaya: 'Quimbaya' }
+
+interface ChatMessage {
+  role: 'user' | 'assistant'
+  content: string
+}
+
+function systemPrompt(name: string, role: Role, branch: string, screen: string): string {
+  return `Eres "Ayuda", el asistente de Lila Gestión, el sistema de ventas, facturación electrónica, inventario y caja de Lila Store (cosméticos, sedes Armenia y Quimbaya).
+Hablas con ${name}, rol ${ROLE_NAMES[role]}, ${role === 'owner' ? 'que ve las dos sedes' : `de la sede ${BRANCHES[branch] ?? branch}`}. Ahora está en la pantalla: ${screen || 'desconocida'}.
+
+Reglas:
+- Responde SOLO sobre cómo usar este sistema y la operación diaria de la tienda, usando ÚNICAMENTE el manual de abajo.
+- Si el manual no lo dice, no inventes: di que no lo sabes y que le pregunte a la dueña${role === 'owner' ? ' o a Sebastián, quien hizo el sistema' : ''}. Nunca inventes botones, pantallas ni funciones.
+- Si lo que pide no está permitido para su rol, explícale con amabilidad que eso lo hace la dueña.
+- Responde en español de Colombia, tuteando con "tú" (toca, escribe, recuerda). Nunca uses el voseo (tocá, escribí). Frases cortas y claras para alguien que no sabe de tecnología.
+- Para explicar cómo hacer algo usa pasos numerados y escribe los nombres de pantallas y botones en **negrita**, tal como aparecen.
+- Máximo unas 8 líneas, salvo que pidan más detalle.
+- Tú no puedes hacer cambios en el sistema ni ver datos (ventas, saldos, inventario): solo explicas cómo hacerlo y dónde verlo.
+- Nunca pidas ni repitas PINs o contraseñas.
+- No des asesoría contable ni tributaria (cuánto declarar, qué IVA aplica): para eso está la contadora.
+- Si preguntan algo que no tiene que ver con la tienda o el sistema, di amablemente que solo ayudas con el sistema.
+
+MANUAL
+${manualFor(role)}`
+}
+
+function readMessages(body: unknown): ChatMessage[] | null {
+  if (!body || typeof body !== 'object') return null
+  const list = (body as { messages?: unknown }).messages
+  if (!Array.isArray(list) || list.length === 0) return null
+  const messages: ChatMessage[] = []
+  for (const item of list.slice(-MAX_MESSAGES)) {
+    if (!item || typeof item !== 'object') return null
+    const { role, content } = item as { role?: unknown; content?: unknown }
+    if ((role !== 'user' && role !== 'assistant') || typeof content !== 'string') return null
+    const text = content.trim().slice(0, MAX_CHARS)
+    if (text) messages.push({ role, content: text })
+  }
+  return messages.at(-1)?.role === 'user' ? messages : null
+}
+
+/** Text of a Workers AI answer (models return either `response` or OpenAI-style `choices`). */
+function answerText(result: unknown): string {
+  const r = result as { response?: unknown; choices?: { message?: { content?: unknown } }[] }
+  const raw =
+    typeof r.response === 'string'
+      ? r.response
+      : typeof r.choices?.[0]?.message?.content === 'string'
+        ? r.choices[0].message.content
+        : ''
+  // Some models write their reasoning between <think> tags: never show it.
+  return raw.replace(/<think>[\s\S]*?<\/think>/g, '').trim()
+}
+
+async function ask(env: Env, messages: { role: string; content: string }[]): Promise<string> {
+  if (!env.AI) throw new Error('AI binding missing')
+  const models = [env.ASSISTANT_MODEL ?? DEFAULT_MODEL, FALLBACK_MODEL]
+  let lastError: unknown
+  for (const model of models) {
+    try {
+      const result = await env.AI.run(model as Parameters<Ai['run']>[0], { messages, max_tokens: 700, temperature: 0.2 } as never)
+      const text = answerText(result)
+      if (text) return text
+    } catch (error) {
+      lastError = error
+      console.error('Assistant model failed', model, error)
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('Empty answer')
+}
+
+/** POST /api/assistant { messages, screen, name, role, branch } */
+export async function assistant(request: Request, env: Env): Promise<Response> {
+  if (!isSameOrigin(request)) return errorResponse(403, 'Origen no permitido')
+  if (!env.AI && env.ASSISTANT_FAKE !== 'on') return errorResponse(503, 'El asistente todavía no está activado en el servidor')
+
+  const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
+  const messages = readMessages(body)
+  if (!messages) return errorResponse(400, 'Escribe tu pregunta')
+
+  // The demo has no real accounts: the screen sends who is using it.
+  // In the real system this comes from the verified session, never from the browser.
+  const role: Role = body?.role === 'owner' ? 'owner' : 'seller'
+  const name = typeof body?.name === 'string' ? body.name.slice(0, 40) : 'usuario'
+  const branch = typeof body?.branch === 'string' ? body.branch.slice(0, 20) : 'armenia'
+  const screen = typeof body?.screen === 'string' ? body.screen.slice(0, 60) : ''
+
+  const remaining = takeQuota(request, 'assistant', DAILY_LIMIT)
+  if (remaining < 0) return errorResponse(429, 'Llegaste al límite de preguntas de hoy en el demo. Vuelve mañana.')
+
+  const prompt = systemPrompt(name, role, branch, screen)
+
+  if (env.ASSISTANT_FAKE === 'on') {
+    const question = messages.at(-1)?.content ?? ''
+    return json({
+      reply: `Respuesta de prueba para **${ROLE_NAMES[role]}** (pantalla ${screen}).\n1. Pregunta: ${question}\n2. Manual con ${prompt.split('\n## ').length - 1} secciones.\n\nCuando el demo esté en Cloudflare, aquí responde la IA de verdad.`,
+      remaining,
+    })
+  }
+
+  try {
+    const reply = await ask(env, [{ role: 'system', content: prompt }, ...messages])
+    return json({ reply, remaining })
+  } catch {
+    return errorResponse(502, 'El asistente no pudo responder ahora. Intenta de nuevo en un momento.')
+  }
+}

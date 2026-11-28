@@ -18,6 +18,10 @@ export const qk = {
   collections: ['collections'] as const,
   audit: ['audit'] as const,
   kardex: (variantId: string) => ['kardex', variantId] as const,
+  webOrders: ['web-orders'] as const,
+  counts: ['counts'] as const,
+  bank: ['bank'] as const,
+  payroll: ['payroll'] as const,
 }
 
 export const useProducts = () => useQuery({ queryKey: qk.products, queryFn: api.products })
@@ -37,6 +41,11 @@ export const useCollections = () => useQuery({ queryKey: qk.collections, queryFn
 export const useAudit = () => useQuery({ queryKey: qk.audit, queryFn: api.audit })
 export const useKardex = (variantId: string | null) =>
   useQuery({ queryKey: qk.kardex(variantId ?? ''), queryFn: () => api.kardex(variantId!), enabled: !!variantId })
+
+export const useWebOrders = () => useQuery({ queryKey: qk.webOrders, queryFn: api.webOrders, refetchInterval: 15_000 })
+export const useCounts = () => useQuery({ queryKey: qk.counts, queryFn: api.counts })
+export const useBankLines = () => useQuery({ queryKey: qk.bank, queryFn: api.bankLines })
+export const usePayroll = () => useQuery({ queryKey: qk.payroll, queryFn: api.payroll })
 
 /**
  * Mutation helper: after success, invalidate the listed caches.

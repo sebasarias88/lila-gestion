@@ -15,6 +15,14 @@ import { CashPage } from './pages/Cash'
 import { ReceivablesPage } from './pages/Receivables'
 import { ExpensesPage } from './pages/Expenses'
 import { AuditPage } from './pages/Audit'
+import { SettingsPage } from './pages/Settings'
+import { WebOrdersPage } from './pages/WebOrders'
+import { CountsPage } from './pages/Counts'
+import { ReportsPage } from './pages/Reports'
+import { SuggestionsPage } from './pages/Suggestions'
+import { BankPage } from './pages/Bank'
+import { PayrollPage } from './pages/Payroll'
+import { ImportAlegraPage } from './pages/ImportAlegra'
 
 const currentUser = () => staticData.users.find(u => u.id === useSession.getState().userId) ?? null
 
@@ -70,6 +78,14 @@ const routeTree = rootRoute.addChildren([
     page('/por-cobrar', ReceivablesPage, true),
     page('/gastos', ExpensesPage),
     page('/auditoria', AuditPage, true),
+    page('/configuracion', SettingsPage, true),
+    page('/pedidos-web', WebOrdersPage),
+    page('/conteos', CountsPage),
+    page('/reportes', ReportsPage, true),
+    page('/sugerido', SuggestionsPage, true),
+    page('/bancos', BankPage, true),
+    page('/nomina', PayrollPage, true),
+    page('/importar', ImportAlegraPage, true),
   ]),
 ])
 

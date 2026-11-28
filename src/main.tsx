@@ -5,6 +5,7 @@ import { RouterProvider } from '@tanstack/react-router'
 import { Toaster } from 'react-hot-toast'
 import { router } from './router'
 import { startSync } from './lib/online'
+import { startAlerts } from './features/notifications/notifications'
 import './styles.css'
 
 const queryClient = new QueryClient({
@@ -19,6 +20,7 @@ const queryClient = new QueryClient({
 })
 
 startSync(queryClient)
+startAlerts()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

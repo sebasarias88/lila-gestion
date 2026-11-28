@@ -259,3 +259,30 @@ export function Table({ head, children }: { head: ReactNode[]; children: ReactNo
 }
 
 export { cx }
+
+/** Side panel that slides from the right (full screen on phones). */
+export function Sheet({ open, onClose, title, description, children, footer }: { open: boolean; onClose: () => void; title: ReactNode; description?: string; children: ReactNode; footer?: ReactNode }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    if (open) document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [open, onClose])
+  if (!open) return null
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end bg-ink/30 backdrop-blur-[1px]" onMouseDown={onClose}>
+      <div onMouseDown={e => e.stopPropagation()} className="flex h-full w-full max-w-md flex-col bg-white shadow-2xl">
+        <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
+          <div>
+            <h2 className="text-lg font-extrabold">{title}</h2>
+            {description && <p className="text-sm text-ink-soft">{description}</p>}
+          </div>
+          <button onClick={onClose} className="rounded-lg p-1 text-ink-soft hover:bg-muted cursor-pointer" aria-label="Cerrar">
+            <X className="size-5" />
+          </button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-auto p-5">{children}</div>
+        {footer && <div className="border-t border-line p-4">{footer}</div>}
+      </div>
+    </div>
+  )
+}

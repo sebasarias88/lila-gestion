@@ -10,6 +10,7 @@ import { money, uid } from '@/lib/format'
 import type { Customer, DocType, Payment, Sale, SaleLine } from '@/lib/types'
 import { Badge, Button, Modal, MoneyInput, Select } from '@/components/ui'
 import { Ticket } from '@/components/Ticket'
+import { openExternal, printPage } from '@/lib/external'
 
 type Draft = { key: string; methodId: string; amount: number }
 
@@ -107,14 +108,14 @@ export function Checkout({ open, onClose, lines, docType, customer }: { open: bo
               </div>
             )}
             <div className="flex flex-wrap gap-2">
-              <Button icon={<Printer className="size-4" />} onClick={() => window.print()}>
+              <Button icon={<Printer className="size-4" />} onClick={() => printPage()}>
                 Imprimir ticket
               </Button>
               {customer?.phone && (
                 <Button
                   variant="secondary"
                   icon={<MessageCircle className="size-4" />}
-                  onClick={() => window.open(`https://wa.me/57${customer.phone}?text=${encodeURIComponent(`Hola ${customer.name}, gracias por tu compra en Lila Store 💜. Tu ${done.docType === 'pos' ? 'tiquete' : 'factura'} ${done.number} por ${money(done.total)} llegó también a tu correo.`)}`, '_blank')}
+                  onClick={() => openExternal(`https://wa.me/57${customer.phone}?text=${encodeURIComponent(`Hola ${customer.name}, gracias por tu compra en Lila Store 💜. Tu ${done.docType === 'pos' ? 'tiquete' : 'factura'} ${done.number} por ${money(done.total)} llegó también a tu correo.`)}`)}
                 >
                   Enviar por WhatsApp
                 </Button>

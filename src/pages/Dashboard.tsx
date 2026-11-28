@@ -7,7 +7,8 @@ import { variantLabel } from '@/lib/pricing'
 import type { Sale } from '@/lib/types'
 import { Badge, Card, PageHeader, Skeleton, Stat } from '@/components/ui'
 
-const dayKey = (iso: string) => iso.slice(0, 10)
+/** Local calendar day (YYYY-MM-DD), so evening sales don't jump to tomorrow in UTC. */
+const dayKey = (iso: string) => new Date(iso).toLocaleDateString('en-CA')
 const net = (s: Sale) => s.subtotal - s.creditNotes.reduce((a, c) => a + c.amount, 0)
 
 export function DashboardPage() {

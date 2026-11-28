@@ -1,15 +1,16 @@
 import { useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
-import { Banknote, FileText, Minus, PackagePlus, Plus, ScanBarcode, Search, Trash2, Truck, UserPlus, Vault } from 'lucide-react'
+import { Banknote, FileText, Minus, PackagePlus, Percent, Plus, ScanBarcode, Search, Trash2, Truck, UserPlus, Vault } from 'lucide-react'
 import { api } from '@/lib/mock/db'
 import { qk, useAction, useCustomers, useProducts } from '@/lib/queries'
 import { useCart, useCurrentUser } from '@/lib/session'
-import { cartTotals, priceCart, variantLabel } from '@/lib/pricing'
+import { activePromo, cartTotals, priceCart, variantLabel } from '@/lib/pricing'
 import { money, priceListName } from '@/lib/format'
 import type { DocType, PriceList, Product } from '@/lib/types'
 import { Badge, Button, Card, Input, Modal, MoneyInput, Segmented, Select, Skeleton, cx } from '@/components/ui'
 import { CustomerForm } from '@/components/CustomerForm'
+import { PinDialog } from '@/components/PinDialog'
 import { Checkout } from './pos/Checkout'
 
 export function PosPage() {
@@ -24,6 +25,7 @@ export function PosPage() {
   const [freightOpen, setFreightOpen] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [quoteOpen, setQuoteOpen] = useState(false)
+  const [discountFor, setDiscountFor] = useState<string | null>(null)
   const [flash, setFlash] = useState<string | null>(null)
   const scanRef = useRef<HTMLInputElement>(null)
 
@@ -179,6 +181,11 @@ export function PosPage() {
                       {money(l.unitPrice)} c/u {l.taxRate > 0 ? `· IVA ${l.taxRate}%` : '· sin IVA'}
                     </div>
                     {l.note && <div className="text-xs text-lila-700">{l.note}</div>}
+                    {l.variantId !== 'p-fletes-v1' && (
+                      <button onClick={() => setDiscountFor(l.variantId)} className="mt-0.5 inline-flex items-center gap-0.5 text-xs font-bold text-ink-soft hover:text-lila-700 cursor-pointer">
+                        <Percent className="size-3" /> {l.discountPct ? 'Cambiar descuento' : 'Descuento'}
+                      </button>
+                    )}
                   </div>
                   <div className="flex items-center gap-1">
                     <button className="rounded-lg border border-line p-1 hover:bg-muted cursor-pointer" onClick={() => (l.qty > 1 ? cart.setQty(l.variantId, l.qty - 1) : cart.remove(l.variantId))} aria-label="Restar">
@@ -247,6 +254,7 @@ export function PosPage() {
       <CustomerForm open={customerOpen} onClose={() => setCustomerOpen(false)} onCreated={c => cart.setCustomer(c.id)} />
       <FreightModal open={freightOpen} onClose={() => setFreightOpen(false)} />
       <DrawerModal open={drawerOpen} onClose={() => setDrawerOpen(false)} />
+      {discountFor && <DiscountModal variantId={discountFor} label={lines.find(l => l.variantId === discountFor)?.name ?? ''} onClose={() => setDiscountFor(null)} />}
       <QuoteModal open={quoteOpen} onClose={() => setQuoteOpen(false)} lines={lines} customerName={customer?.name ?? ''} />
     </div>
   )
@@ -255,12 +263,22 @@ export function PosPage() {
 function ProductCard({ product, priceList, branch, flash, onAdd }: { product: Product; priceList: PriceList; branch: 'armenia' | 'quimbaya'; flash: string | null; onAdd: (variantId: string, label: string) => void }) {
   const other = branch === 'armenia' ? 'quimbaya' : 'armenia'
   const v0 = product.variants[0]
-  const price = priceList === 'distribuidor' ? v0.priceWholesale : v0.priceRetail
+  const list = priceList === 'distribuidor' ? v0.priceWholesale : v0.priceRetail
+  const promo = activePromo(v0)
+  const price = Math.round(list * (1 - promo / 100))
   return (
     <Card className={cx('flex flex-col p-3 transition', product.variants.some(v => v.id === flash) && 'ring-2 ring-lila-400')}>
       <div className="text-[11px] font-bold uppercase tracking-wide text-lila-600">{product.brand}</div>
       <div className="line-clamp-2 min-h-10 text-sm font-bold leading-tight">{product.name}</div>
-      <div className="mt-1 text-lg font-black tabular">{money(price)}</div>
+      <div className="mt-1 flex items-baseline gap-2">
+        <span className="text-lg font-black tabular">{money(price)}</span>
+        {promo > 0 && (
+          <>
+            <span className="text-xs text-ink-soft line-through tabular">{money(list)}</span>
+            <Badge tone="bad">−{promo}%</Badge>
+          </>
+        )}
+      </div>
       <div className="mt-2 flex flex-wrap gap-1">
         {product.variants.map(v => {
           const here = v.stock[branch]
@@ -396,3 +414,56 @@ function QuoteModal({ open, onClose, lines, customerName }: { open: boolean; onC
   )
 }
 
+
+/** Line discount: up to the seller's limit freely; above it, the owner's PIN. */
+function DiscountModal({ variantId, label, onClose }: { variantId: string; label: string; onClose: () => void }) {
+  const { user, branch } = useCurrentUser()
+  const cart = useCart()
+  const current = cart.lines.find(l => l.variantId === variantId)?.discountPct ?? 0
+  const [pct, setPct] = useState(current)
+  const [pin, setPin] = useState(false)
+  const limit = user?.maxDiscountPct ?? 0
+  const apply = (approvedBy: string | null) => {
+    cart.setDiscount(variantId, pct)
+    if (pct > 0) void api.logDiscount({ userId: user!.id, branch, product: label, pct, approvedBy })
+    toast.success(pct ? `Descuento de ${pct}% aplicado` : 'Descuento quitado')
+    onClose()
+  }
+  return (
+    <>
+      <Modal
+        open
+        onClose={onClose}
+        title="Descuento"
+        size="sm"
+        footer={
+          <Button onClick={() => (pct > limit ? setPin(true) : apply(null))} disabled={pct < 0 || pct > 90}>
+            {pct > limit ? 'Pedir autorización' : 'Aplicar'}
+          </Button>
+        }
+      >
+        <div className="mb-3 font-bold">{label}</div>
+        <div className="mb-3 flex flex-wrap gap-2">
+          {[0, 5, 10, 15, 20, 30].map(n => (
+            <button key={n} onClick={() => setPct(n)} className={cx('rounded-xl px-3 py-2 text-sm font-bold cursor-pointer', pct === n ? 'bg-lila-600 text-white' : 'bg-muted hover:bg-lila-100')}>
+              {n === 0 ? 'Sin descuento' : `${n}%`}
+            </button>
+          ))}
+        </div>
+        <Input label="Otro porcentaje" inputMode="numeric" value={pct || ''} onChange={e => setPct(Math.min(90, Number(e.target.value.replace(/\D/g, '')) || 0))} />
+        <p className="mt-2 text-xs text-ink-soft">
+          {user?.role === 'owner' ? 'Como dueña puedes dar cualquier descuento.' : `Puedes dar hasta ${limit}% sola. Más que eso necesita el PIN de Diana y queda en auditoría.`}
+        </p>
+      </Modal>
+      <PinDialog
+        open={pin}
+        onClose={() => setPin(false)}
+        action={`Descuento de ${pct}% en ${label}`}
+        onApproved={ownerId => {
+          setPin(false)
+          apply(ownerId)
+        }}
+      />
+    </>
+  )
+}

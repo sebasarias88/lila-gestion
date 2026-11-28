@@ -35,7 +35,7 @@ export function useCurrentUser(): { user: User | null; branch: BranchId; isOwner
  * The POS cart stores products, never prices as the source of truth:
  * changing the price list recalculates every line instead of clearing the sale.
  */
-export type CartLine = { variantId: string; qty: number; customPrice?: number; note?: string }
+export type CartLine = { variantId: string; qty: number; customPrice?: number; note?: string; discountPct?: number }
 
 type CartState = {
   lines: CartLine[]
@@ -45,6 +45,7 @@ type CartState = {
   add: (variantId: string, qty?: number) => void
   setQty: (variantId: string, qty: number) => void
   setCustomPrice: (variantId: string, price: number, note?: string) => void
+  setDiscount: (variantId: string, pct: number) => void
   remove: (variantId: string) => void
   setPriceList: (p: PriceList) => void
   setCustomer: (id: string | null) => void
@@ -68,6 +69,7 @@ export const useCart = create<CartState>()(
       setQty: (variantId, qty) => set(s => ({ lines: s.lines.map(l => (l.variantId === variantId ? { ...l, qty: Math.max(1, qty) } : l)) })),
       setCustomPrice: (variantId, price, note) =>
         set(s => ({ lines: s.lines.map(l => (l.variantId === variantId ? { ...l, customPrice: price, note } : l)) })),
+      setDiscount: (variantId, pct) => set(s => ({ lines: s.lines.map(l => (l.variantId === variantId ? { ...l, discountPct: pct || undefined } : l)) })),
       remove: variantId => set(s => ({ lines: s.lines.filter(l => l.variantId !== variantId) })),
       setPriceList: priceList => set({ priceList }),
       setCustomer: customerId => set({ customerId }),
