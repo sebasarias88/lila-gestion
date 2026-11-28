@@ -29,6 +29,8 @@ import {
   Wifi,
   WifiOff,
   X,
+  BookOpenCheck,
+  Percent,
 } from 'lucide-react'
 import { useCurrentUser, useSession } from '@/lib/session'
 import { setSimulatedOffline, useOnline } from '@/lib/online'
@@ -73,6 +75,8 @@ const nav: NavGroup[] = [
       { to: '/gastos', label: 'Gastos', icon: <Wallet className="size-5" /> },
       { to: '/nomina', label: 'Nómina electrónica', icon: <UsersRound className="size-5" />, ownerOnly: true },
       { to: '/reportes', label: 'Reportes', icon: <FileSpreadsheet className="size-5" />, ownerOnly: true },
+      { to: '/impuestos', label: 'Impuestos (IVA)', icon: <Percent className="size-5" />, ownerOnly: true },
+      { to: '/contabilidad', label: 'Contabilidad', icon: <BookOpenCheck className="size-5" />, ownerOnly: true },
     ],
   },
   {

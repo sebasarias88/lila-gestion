@@ -365,8 +365,35 @@ function BranchCard({ id, onSave }: { id: BranchId; onSave: (p: { address: strin
   )
 }
 
+function Toggle({ checked, onChange, label, hint }: { checked: boolean; onChange: (v: boolean) => void; label: string; hint: string }) {
+  return (
+    <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-line p-3">
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        onClick={() => onChange(!checked)}
+        className={cx('relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition cursor-pointer', checked ? 'bg-lila-600' : 'bg-line')}
+      >
+        <span className={cx('absolute top-0.5 size-5 rounded-full bg-white shadow transition', checked ? 'left-5.5' : 'left-0.5')} />
+      </button>
+      <span>
+        <span className="block text-sm font-bold">{label}</span>
+        <span className="block text-xs text-ink-soft">{hint}</span>
+      </span>
+    </label>
+  )
+}
+
 function InvoicingTab() {
+  const { user } = useCurrentUser()
+  const refresh = useRefresh()
   const inv = staticData.invoicing
+  const set = async (patch: Partial<typeof inv>) => {
+    await api.updateInvoicing(patch, user!.id)
+    toast.success('Configuración de facturación guardada')
+    refresh()
+  }
   const used = 6400 - 6100 + 1010 - 960
   return (
     <div className="grid gap-4 lg:grid-cols-2">
@@ -400,6 +427,19 @@ function InvoicingTab() {
             <div className="h-full rounded-full bg-lila-500" style={{ width: `${Math.max(2, (used / inv.rangeTo) * 100)}%` }} />
           </div>
           <p className="mt-1 text-xs text-ink-soft">El sistema avisa por Telegram cuando quede menos del 10% del rango o falten 30 días para que venza la resolución.</p>
+        </div>
+      </Card>
+      <Card className="space-y-3 p-5 lg:col-span-2">
+        <div className="font-extrabold">Documentos que se pueden emitir en la caja</div>
+        <div className="grid gap-3 md:grid-cols-3">
+          <Toggle checked label="Factura electrónica" hint="Siempre activa. Con datos del cliente o a consumidor final." onChange={() => toast('La factura electrónica siempre está disponible')} />
+          <Toggle checked={inv.posEnabled} label="Tiquete POS electrónico" hint="Documento equivalente para consumidor final. Actívalo si la contadora lo indica." onChange={v => set({ posEnabled: v })} />
+          <Toggle
+            checked={inv.internalEnabled}
+            label="Ventas sin documento electrónico"
+            hint="Solo si la contadora lo decide por escrito. Estas ventas igual cuentan en la caja, el inventario, la contabilidad y el reporte de IVA."
+            onChange={v => set({ internalEnabled: v })}
+          />
         </div>
       </Card>
       <Card className="space-y-2 p-5 text-sm">

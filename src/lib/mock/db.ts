@@ -65,7 +65,7 @@ type DB = {
   bankLines: BankLine[]
   employees: Employee[]
   payrollRuns: PayrollRun[]
-  seq: { pos: number; fe: number; nc: number; quote: number; transfer: number; count: number }
+  seq: { pos: number; fe: number; nc: number; quote: number; transfer: number; count: number; int: number }
 }
 
 const KEY = 'lila-gestion-demo-v1'
@@ -96,7 +96,7 @@ const fresh = (): DB =>
     bankLines: seed.bankLines,
     employees: seed.employees,
     payrollRuns: seed.payrollRuns,
-    seq: { pos: 6400, fe: 1010, nc: 41, quote: 41, transfer: 118, count: 7 },
+    seq: { pos: 6400, fe: 1010, nc: 41, quote: 41, transfer: 118, count: 7, int: 0 },
   })
 
 function load(): DB {
@@ -106,7 +106,7 @@ function load(): DB {
     if (raw) {
       const base = fresh()
       const saved = JSON.parse(raw) as Partial<DB>
-      return { ...base, ...saved, seq: { ...base.seq, ...saved.seq } }
+      return { ...base, ...saved, seq: { ...base.seq, ...saved.seq }, invoicing: { ...base.invoicing, ...saved.invoicing } }
     }
   } catch {
     /* storage unavailable: start fresh */
@@ -236,12 +236,12 @@ export const api = {
     if (db.sales.some(s => s.id === input.id)) return db.sales.find(s => s.id === input.id)!
     const subtotal = input.lines.reduce((a, l) => a + l.unitPrice * l.qty, 0)
     const surchargeTotal = input.payments.reduce((a, p) => a + p.surcharge, 0)
-    const number = input.docType === 'pos' ? `POSE${++db.seq.pos}` : `LILA${++db.seq.fe}`
+    const number = input.docType === 'pos' ? `POSE${++db.seq.pos}` : input.docType === 'interna' ? `INT-${++db.seq.int}` : `LILA${++db.seq.fe}`
     const sale: Sale = {
       id: input.id,
       number,
       docType: input.docType,
-      dianStatus: 'pendiente',
+      dianStatus: input.docType === 'interna' ? 'no_aplica' : 'pendiente',
       cufe: null,
       priceList: input.priceList,
       branch: input.branch,
@@ -285,7 +285,7 @@ export const api = {
     }
     save()
 
-    if (input.online) {
+    if (input.online && input.docType !== 'interna') {
       await wait(1100) // provider + DIAN validation
       sale.dianStatus = 'aceptada'
       sale.cufe = randomCufe()
@@ -555,6 +555,13 @@ export const api = {
     log(userId, input.branch, 'Usuario creado', `${input.name} (${input.role === 'owner' ? 'dueña' : 'vendedora'})`, 'warning')
     save()
   },
+  async updateInvoicing(patch: Partial<InvoicingSettings>, userId: string) {
+    await wait(300)
+    Object.assign(db.invoicing, patch)
+    const parts = [patch.posEnabled !== undefined && `tiquete POS ${patch.posEnabled ? 'activado' : 'desactivado'}`, patch.internalEnabled !== undefined && `ventas sin documento electrónico ${patch.internalEnabled ? 'activadas' : 'desactivadas'}`].filter(Boolean)
+    log(userId, null, 'Configuración de facturación', parts.join(', '), patch.internalEnabled ? 'warning' : 'info')
+    save()
+  },
   async updateBranch(id: string, patch: Partial<Branch>, userId: string) {
     await wait(300)
     const b = db.branches.find(x => x.id === id)
@@ -594,7 +601,7 @@ export const api = {
     const total = lines.reduce((a, l) => a + l.unitPrice * l.qty, 0)
     const sale = await api.createSale({
       id: uid(),
-      docType: o.wantsInvoice ? 'factura' : 'pos',
+      docType: o.wantsInvoice || !db.invoicing.posEnabled ? 'factura' : 'pos',
       priceList: o.priceList,
       branch: input.branch,
       sellerId: input.userId,

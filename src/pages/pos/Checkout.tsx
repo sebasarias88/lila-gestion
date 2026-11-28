@@ -6,7 +6,7 @@ import { qk, useAction } from '@/lib/queries'
 import { useCart, useCurrentUser } from '@/lib/session'
 import { cartTotals, surchargeFor } from '@/lib/pricing'
 import { useOnline } from '@/lib/online'
-import { money, uid } from '@/lib/format'
+import { docTypeName, money, uid } from '@/lib/format'
 import type { Customer, DocType, Payment, Sale, SaleLine } from '@/lib/types'
 import { Badge, Button, Modal, MoneyInput, Select } from '@/components/ui'
 import { Ticket } from '@/components/Ticket'
@@ -81,15 +81,23 @@ export function Checkout({ open, onClose, lines, docType, customer }: { open: bo
 
   if (done) {
     return (
-      <Modal open={open} onClose={onClose} title={done.dianStatus === 'aceptada' ? 'Venta registrada' : 'Venta guardada sin internet'} size="lg">
+      <Modal open={open} onClose={onClose} title={done.dianStatus === 'aceptada' || done.dianStatus === 'no_aplica' ? 'Venta registrada' : 'Venta guardada sin internet'} size="lg">
         <div className="grid gap-6 md:grid-cols-[1fr_auto]">
           <div className="space-y-4">
-            {done.dianStatus === 'aceptada' ? (
+            {done.dianStatus === 'no_aplica' ? (
+              <div className="flex items-start gap-3 rounded-2xl bg-muted p-4">
+                <CheckCircle2 className="mt-0.5 size-6 shrink-0 text-ink-soft" />
+                <div>
+                  <div className="font-extrabold">Venta registrada sin documento electrónico</div>
+                  <div className="text-sm text-ink-soft">{done.number}. Cuenta en la caja, el inventario y todos los reportes, incluido el IVA.</div>
+                </div>
+              </div>
+            ) : done.dianStatus === 'aceptada' ? (
               <div className="flex items-start gap-3 rounded-2xl bg-ok-soft p-4 text-ok">
                 <CheckCircle2 className="mt-0.5 size-6 shrink-0" />
                 <div>
                   <div className="font-extrabold">Aceptada por la DIAN</div>
-                  <div className="text-sm">{done.docType === 'pos' ? 'Tiquete POS electrónico' : 'Factura electrónica'} {done.number}</div>
+                  <div className="text-sm">{docTypeName[done.docType]} {done.number}</div>
                 </div>
               </div>
             ) : (
@@ -145,7 +153,7 @@ export function Checkout({ open, onClose, lines, docType, customer }: { open: bo
             Volver
           </Button>
           <Button size="lg" disabled={!canPay} loading={create.isPending} onClick={confirm}>
-            {create.isPending ? (online ? 'Enviando a la DIAN…' : 'Guardando…') : `Confirmar ${money(total + surchargeTotal)}`}
+            {create.isPending ? (online && docType !== 'interna' ? 'Enviando a la DIAN…' : 'Guardando…') : `Confirmar ${money(total + surchargeTotal)}`}
           </Button>
         </>
       }
@@ -219,7 +227,7 @@ export function Checkout({ open, onClose, lines, docType, customer }: { open: bo
             {received >= cashDue && <div className="mt-2 text-lg font-extrabold text-ok tabular">Cambio: {money(change)}</div>}
           </div>
         )}
-        {create.isPending && online && (
+        {create.isPending && online && docType !== 'interna' && (
           <div className="flex items-center gap-2 text-sm text-ink-soft">
             <Loader2 className="size-4 animate-spin" /> Firmando y validando con la DIAN a través del proveedor…
           </div>

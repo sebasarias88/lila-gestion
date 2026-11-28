@@ -348,6 +348,29 @@ export const purchases: Purchase[] = [
     source: 'xml',
     createdAt: daysAgo(4, 11),
   },
+  ...(
+    [
+      ['pu-2', 'Distribuidora Belleza Express SAS', '901233871', 'BE-15530', 'armenia', [0, 1, 2, 3, 7, 8], 36, 2],
+      ['pu-3', 'Cosméticos Samy SAS', '800145332', 'FE-87944', 'armenia', [9, 10, 11, 12, 13], 48, 9],
+      ['pu-4', 'Importadora Glam Colombia SAS', '900874120', 'IG-4021', 'quimbaya', [14, 15, 16, 17, 18, 19], 30, 16],
+      ['pu-5', 'Distribuidora Belleza Express SAS', '901233871', 'BE-15322', 'armenia', [20, 21, 22, 23, 24], 40, 23],
+      ['pu-6', 'Laboratorios Vogue SAS', '860512330', 'LV-77310', 'armenia', [25, 26, 27, 28, 29, 30], 36, 31],
+      ['pu-7', 'Importadora Glam Colombia SAS', '900874120', 'IG-3988', 'quimbaya', [2, 5, 8, 11, 14, 17], 24, 38],
+      ['pu-8', 'Cosméticos Samy SAS', '800145332', 'FE-87510', 'armenia', [31, 32, 33, 34, 35, 36], 48, 45],
+    ] as const
+  ).map(([id, supplier, supplierNit, invoiceNumber, branch, idx, qty, ago]): Purchase => ({
+    id,
+    supplier,
+    supplierNit,
+    invoiceNumber,
+    branch,
+    lines: idx.map(i => tv(i % allVariants.length)).map(({ p, v }) => ({ variantId: v.id, name: `${p.name} · ${v.name}`, qty, unitCost: v.cost, taxRate: 19 })),
+    subtotal: 0,
+    tax: 0,
+    total: 0,
+    source: 'xml',
+    createdAt: daysAgo(ago, 10),
+  })),
 ]
 purchases.forEach(pu => {
   pu.subtotal = pu.lines.reduce((a, l) => a + l.unitCost * l.qty, 0)
@@ -417,6 +440,8 @@ export const invoicing: InvoicingSettings = {
   rangeFrom: 1,
   rangeTo: 50000,
   validUntil: inDays(540),
+  posEnabled: false,
+  internalEnabled: false,
 }
 
 const wl = (i: number, qty: number, list: 'detal' | 'distribuidor'): SaleLine => {

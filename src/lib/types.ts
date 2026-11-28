@@ -1,7 +1,8 @@
 export type BranchId = 'armenia' | 'quimbaya'
 export type PriceList = 'detal' | 'distribuidor'
 export type Role = 'owner' | 'seller'
-export type DocType = 'pos' | 'factura'
+/** factura = electronic invoice (also to consumidor final), pos = electronic POS ticket, interna = sale with no electronic document (only if the accountant enables it). */
+export type DocType = 'pos' | 'factura' | 'interna'
 
 export type User = {
   id: string
@@ -100,7 +101,7 @@ export type Payment = {
   surcharge: number
 }
 
-export type DianStatus = 'pendiente' | 'enviando' | 'aceptada' | 'rechazada'
+export type DianStatus = 'pendiente' | 'enviando' | 'aceptada' | 'rechazada' | 'no_aplica'
 
 export type Sale = {
   id: string
@@ -282,6 +283,10 @@ export type InvoicingSettings = {
   rangeFrom: number
   rangeTo: number
   validUntil: string
+  /** Electronic POS ticket available at the register. */
+  posEnabled: boolean
+  /** Sales without an electronic document (decided by the accountant). They still count in every report. */
+  internalEnabled: boolean
 }
 
 export type WebOrder = {

@@ -22,7 +22,7 @@ function FakeQr({ seed }: { seed: string }) {
 export function Ticket({ sale, customer }: { sale: Sale; customer?: Customer | null }) {
   const taxByRate = new Map<number, number>()
   sale.lines.forEach(l => taxByRate.set(l.taxRate, (taxByRate.get(l.taxRate) ?? 0) + taxOf(l.unitPrice * l.qty, l.taxRate)))
-  const docTitle = sale.docType === 'pos' ? 'DOCUMENTO EQUIVALENTE ELECTRÓNICO\nTIQUETE POS' : 'FACTURA ELECTRÓNICA DE VENTA'
+  const docTitle = sale.docType === 'pos' ? 'DOCUMENTO EQUIVALENTE ELECTRÓNICO\nTIQUETE POS' : sale.docType === 'interna' ? 'COMPROBANTE INTERNO DE VENTA' : 'FACTURA ELECTRÓNICA DE VENTA'
   return (
     <div className="print-area mx-auto w-[302px] bg-white px-4 py-5 font-mono text-[11px] leading-snug text-black shadow-lg">
       <div className="text-center">
@@ -33,7 +33,7 @@ export function Ticket({ sale, customer }: { sale: Sale; customer?: Customer | n
         <div className="mt-2 font-bold whitespace-pre-line">{docTitle}</div>
         <div className="font-bold">No. {sale.number}</div>
         <div>{dateTime(sale.createdAt)}</div>
-        <div className="mt-1">Res. DIAN 18764000000000 (demo)</div>
+        {sale.docType !== 'interna' && <div className="mt-1">Res. DIAN 18764000000000 (demo)</div>}
       </div>
       <div className="my-2 border-t border-dashed border-black" />
       <div>Cliente: {customer ? customer.name : 'Consumidor final'}</div>
@@ -69,7 +69,9 @@ export function Ticket({ sale, customer }: { sale: Sale; customer?: Customer | n
         <Row key={i} label={staticData.paymentMethods.find(m => m.id === p.methodId)?.name ?? p.methodId} value={money(p.amount + p.surcharge)} />
       ))}
       <div className="my-2 border-t border-dashed border-black" />
-      {sale.cufe ? (
+      {sale.docType === 'interna' ? (
+        <div className="text-center font-bold">Comprobante interno. No es factura electrónica.</div>
+      ) : sale.cufe ? (
         <>
           <FakeQr seed={sale.cufe} />
           <div className="mt-1 break-all text-[9px]">CUFE: {sale.cufe}</div>

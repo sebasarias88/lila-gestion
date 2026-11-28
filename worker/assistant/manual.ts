@@ -46,7 +46,7 @@ Pantalla **Vender** (en el menú).
 5. Para cobrar envío: **Agregar fletes / domicilio**, escribe el valor y la observación.
 - **Descuento**: debajo de cada producto de la venta está el botón **Descuento**. Elige el porcentaje. Cada vendedora puede dar hasta su límite (normalmente 5%); más que eso pide el **PIN de la dueña** y queda en auditoría.
 - Los productos en promoción (por ejemplo, por vencimiento) ya salen con el precio rebajado y la etiqueta −%.
-6. Elige el documento: **Tiquete POS electrónico** (cliente que no pide factura) o **Factura electrónica** (necesita los datos del cliente).
+6. Elige el documento. **Factura electrónica** siempre está (con los datos del cliente o a **Consumidor final** si no los da). Si la dueña lo activó en Configuración también aparecen **Tiquete POS electrónico** y **Sin doc. electrónico** (comprobante interno que no se envía a la DIAN pero cuenta en caja, inventario, contabilidad e IVA).
 7. Toca **Cobrar**.`,
   },
   {
@@ -225,6 +225,28 @@ Pantalla **Reportes**: elige **7 días**, **14 días** o **Este mes**. Muestra v
 Para la contadora: **Ventas con CUFE**, **IVA por producto** y **Gastos e IVA descontable** se descargan en Excel. **Enviar a la contadora** se los manda por correo.`,
   },
   {
+    title: 'Impuestos (solo dueña)',
+    roles: OWNER,
+    body: `
+Pantalla **Impuestos (IVA)** (menú Dinero). Elige **Mes**, **Bimestre** o **Cuatrimestre** según cómo declare la contadora.
+- **IVA generado**: sale de las ventas (menos las devoluciones con nota crédito). Se ve por tarifa (19%, 5%, 0%) y por tipo de documento. Las ventas sin documento electrónico también suman.
+- **IVA descontable**: sale de las compras de mercancía (XML del proveedor), los gastos con factura y el IVA de las comisiones de Addi y Sistecrédito. Muestra el proveedor, el NIT y el documento.
+- **Saldo estimado a pagar** = generado − descontable (antes de retenciones; el valor final lo define la contadora).
+- **Libro de ventas** e **IVA descontable** se descargan en Excel con el botón **Excel**.`,
+  },
+  {
+    title: 'Contabilidad (solo dueña y contadora)',
+    roles: OWNER,
+    body: `
+Pantalla **Contabilidad** (menú Dinero). Cada venta, compra, gasto, abono de fiado, consignación de Addi/Sistecrédito y recaudo crea solo su asiento contable con cuentas del PUC (partida doble). Periodo: **Mes**, **Año** o **Todo**. Pestañas:
+- **Libro diario**: todos los asientos con cuenta, tercero, débito y crédito.
+- **Balance de prueba**: saldo de cada cuenta; tocar una cuenta abre su auxiliar.
+- **Auxiliar por cuenta**: elige la cuenta y ve cada movimiento con saldo acumulado.
+- **Estados financieros**: estado de resultados del periodo y balance general a hoy.
+- **Plan de cuentas**: la contadora cambia cualquier código para que coincida con su plan; **Guardar cambios** recalcula todo, **Restaurar sugerido** vuelve al PUC inicial.
+Todo se exporta a Excel. Depreciaciones, provisiones, retenciones y cierres los registra la contadora.`,
+  },
+  {
     title: 'Configuración (solo dueña)',
     roles: OWNER,
     body: `
@@ -233,7 +255,7 @@ Pantalla **Configuración**, pestañas:
 - **Cuentas**: Bancolombia, Nequi, Daviplata, cajas. **Crear cuenta** para agregar otra.
 - **Usuarios y PIN**: **Nuevo usuario**, rol, sede, descuento máximo sin PIN, cambiar PIN y bloquear a alguien que ya no trabaja.
 - **Sedes**: dirección, teléfono y base de caja.
-- **Facturación DIAN**: proveedor, resolución, rango y prefijos.
+- **Facturación DIAN**: proveedor, resolución, rango y prefijos. Interruptores para mostrar u ocultar en Vender el **Tiquete POS electrónico** y la **Venta sin documento electrónico** (esta última se activa solo si la contadora lo autoriza).
 - **Notificaciones**: conectar el Telegram de la dueña.`,
   },
   {

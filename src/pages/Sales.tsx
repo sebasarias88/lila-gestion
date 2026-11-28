@@ -68,7 +68,7 @@ export function SalesPage() {
               <tr key={s.id} className="hover:bg-lila-50/50">
                 <td className="px-4 py-3">
                   <div className="font-bold">{s.number}</div>
-                  <div className="text-xs text-ink-soft">{s.docType === 'pos' ? 'Tiquete POS' : 'Factura'} · {s.priceList === 'detal' ? 'Detal' : 'Distribuidor'}</div>
+                  <div className="text-xs text-ink-soft">{s.docType === 'pos' ? 'Tiquete POS' : s.docType === 'interna' ? 'Sin doc. electrónico' : 'Factura'} · {s.priceList === 'detal' ? 'Detal' : 'Distribuidor'}</div>
                 </td>
                 <td className="px-4 py-3 whitespace-nowrap text-ink-soft">{dateTime(s.createdAt)}</td>
                 <td className="px-4 py-3">{customers.data?.find(c => c.id === s.customerId)?.name ?? <span className="text-ink-soft">Consumidor final</span>}</td>
@@ -83,6 +83,8 @@ export function SalesPage() {
                     <Badge tone="bad">Anulada</Badge>
                   ) : s.status === 'devolucion_parcial' ? (
                     <Badge tone="warn">Devolución parcial</Badge>
+                  ) : s.dianStatus === 'no_aplica' ? (
+                    <Badge tone="gray">No se envía</Badge>
                   ) : s.dianStatus === 'aceptada' ? (
                     <Badge tone="ok">Aceptada</Badge>
                   ) : (

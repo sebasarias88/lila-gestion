@@ -19,6 +19,8 @@ import { SettingsPage } from './pages/Settings'
 import { WebOrdersPage } from './pages/WebOrders'
 import { CountsPage } from './pages/Counts'
 import { ReportsPage } from './pages/Reports'
+import { TaxesPage } from './pages/Taxes'
+import { AccountingPage } from './pages/Accounting'
 import { SuggestionsPage } from './pages/Suggestions'
 import { BankPage } from './pages/Bank'
 import { PayrollPage } from './pages/Payroll'
@@ -82,6 +84,8 @@ const routeTree = rootRoute.addChildren([
     page('/pedidos-web', WebOrdersPage),
     page('/conteos', CountsPage),
     page('/reportes', ReportsPage, true),
+    page('/impuestos', TaxesPage, true),
+    page('/contabilidad', AccountingPage, true),
     page('/sugerido', SuggestionsPage, true),
     page('/bancos', BankPage, true),
     page('/nomina', PayrollPage, true),
