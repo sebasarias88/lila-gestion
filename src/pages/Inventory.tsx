@@ -51,7 +51,7 @@ export function InventoryPage() {
   return (
     <>
       <PageHeader title="Inventario" subtitle="Existencias por sede, varios códigos de barra por variante, vencimientos y el Kardex de cada movimiento." />
-      <div className="mb-4 grid gap-3 sm:grid-cols-4">
+      <div className="mb-4 stat-grid grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
         <Stat label="Referencias" value={all.length} hint="Productos con sus variantes" />
         {isOwner && <Stat label="Valor del inventario" value={money(value)} hint="Al costo promedio, sin IVA" />}
         <Stat label="Bajo el mínimo" value={low} tone={low ? 'warn' : undefined} hint="En alguna de las sedes" />
@@ -59,7 +59,9 @@ export function InventoryPage() {
       </div>
       <Card>
         <div className="flex flex-wrap items-center gap-3 border-b border-line p-4">
-          <Input placeholder="Buscar producto, marca o código…" value={q} onChange={e => setQ(e.target.value)} className="w-72" />
+          <div className="w-full sm:w-72">
+            <Input placeholder="Buscar producto, marca o código…" value={q} onChange={e => setQ(e.target.value)} />
+          </div>
           <div className="ml-auto flex flex-wrap gap-2">
             {isOwner && filter === 'vencer' && rows.length > 0 && (
               <Button size="sm" icon={<BadgePercent className="size-4" />} onClick={() => setPromoOpen(true)}>
@@ -95,7 +97,11 @@ export function InventoryPage() {
                     <div className="text-xs text-ink-soft">
                       {p.brand} · {p.category} · IVA {p.taxRate}%
                     </div>
-                    {activePromo(v) > 0 && <Badge tone="bad">Promo −{activePromo(v)}% hasta {dateOnly(v.promoUntil!)}</Badge>}
+                    {activePromo(v) > 0 && (
+                      <Badge tone="bad">
+                        Promo −{activePromo(v)}% hasta {dateOnly(v.promoUntil!)}
+                      </Badge>
+                    )}
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex max-w-56 flex-wrap gap-1">
@@ -104,7 +110,10 @@ export function InventoryPage() {
                           {b}
                         </span>
                       ))}
-                      <button onClick={() => setBarcodeFor({ p, v })} className="rounded-md border border-dashed border-lila-300 px-1.5 py-0.5 text-[11px] font-bold text-lila-600 hover:bg-lila-50 cursor-pointer">
+                      <button
+                        onClick={() => setBarcodeFor({ p, v })}
+                        className="rounded-md border border-dashed border-lila-300 px-1.5 py-0.5 text-[11px] font-bold text-lila-600 hover:bg-lila-50 cursor-pointer"
+                      >
                         + código
                       </button>
                     </div>
@@ -224,7 +233,13 @@ function BarcodeModal({ p, v, onClose }: { p: Product; v: Variant; onClose: () =
           </span>
         ))}
       </div>
-      <Input label="Escanea o escribe el nuevo código" autoFocus value={code} onChange={e => setCode(e.target.value.replace(/\s/g, ''))} onKeyDown={e => e.key === 'Enter' && code.length >= 6 && save()} />
+      <Input
+        label="Escanea o escribe el nuevo código"
+        autoFocus
+        value={code}
+        onChange={e => setCode(e.target.value.replace(/\s/g, ''))}
+        onKeyDown={e => e.key === 'Enter' && code.length >= 6 && save()}
+      />
       <p className="mt-2 text-xs text-ink-soft">Cuando el proveedor cambia el empaque y llega con otro código, solo lo agregas aquí. Sin crear atributos ni productos nuevos.</p>
     </Modal>
   )

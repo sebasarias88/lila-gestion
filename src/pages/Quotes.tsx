@@ -161,7 +161,11 @@ export function PublicQuotePage() {
           <Button icon={<Printer className="size-4" />} onClick={() => printPage()}>
             Descargar PDF
           </Button>
-          <Button variant="secondary" icon={<MessageCircle className="size-4" />} onClick={() => openExternal(`https://wa.me/?text=${encodeURIComponent(`Hola Lila Store, quiero confirmar la cotización ${q.number}`)}`)}>
+          <Button
+            variant="secondary"
+            icon={<MessageCircle className="size-4" />}
+            onClick={() => openExternal(`https://wa.me/?text=${encodeURIComponent(`Hola Lila Store, quiero confirmar la cotización ${q.number}`)}`)}
+          >
             Confirmar por WhatsApp
           </Button>
         </div>

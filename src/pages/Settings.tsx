@@ -40,7 +40,10 @@ export function SettingsPage() {
           <button
             key={t.id}
             onClick={() => setTab(t.id)}
-            className={cx('flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-bold transition cursor-pointer', tab === t.id ? 'bg-lila-600 text-white' : 'bg-white text-ink-soft hover:bg-lila-50')}
+            className={cx(
+              'flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-bold transition cursor-pointer',
+              tab === t.id ? 'bg-lila-600 text-white' : 'bg-white text-ink-soft hover:bg-lila-50',
+            )}
           >
             {t.icon}
             {t.label}
@@ -57,8 +60,8 @@ export function SettingsPage() {
           <div>
             <div className="font-extrabold">Telegram</div>
             <p className="text-sm text-ink-soft">
-              Las alertas (anulaciones, descuentos con PIN, cajón abierto sin venta, cierres con diferencia, traslados y conteos con faltantes, pedidos web) y el resumen del día llegan al Telegram de Diana. Telegram es gratis y no bloquea cuentas como pasa con
-              WhatsApp no oficial.
+              Las alertas (anulaciones, descuentos con PIN, cajón abierto sin venta, cierres con diferencia, traslados y conteos con faltantes, pedidos web) y el resumen del día llegan al Telegram de
+              Diana. Telegram es gratis y no bloquea cuentas como pasa con WhatsApp no oficial.
             </p>
           </div>
           <TelegramConnect />
@@ -79,7 +82,9 @@ function PaymentMethodsTab() {
         {staticData.paymentMethods.map(m => (
           <tr key={m.id}>
             <td className="px-4 py-3 font-bold">{m.name}</td>
-            <td className="px-4 py-3">{m.kind === 'entidad' ? <Badge tone="lila">Entidad (cuenta por cobrar)</Badge> : m.kind === 'fiado' ? <Badge tone="warn">Fiado</Badge> : <Badge>Inmediato</Badge>}</td>
+            <td className="px-4 py-3">
+              {m.kind === 'entidad' ? <Badge tone="lila">Entidad (cuenta por cobrar)</Badge> : m.kind === 'fiado' ? <Badge tone="warn">Fiado</Badge> : <Badge>Inmediato</Badge>}
+            </td>
             <td className="px-4 py-3 text-center tabular">{m.surchargeWholesalePct ? `${m.surchargeWholesalePct}%` : '—'}</td>
             <td className="px-4 py-3 text-center tabular">{m.commissionPct ? `${m.commissionPct}%${m.commissionPlusTax ? ' + IVA' : ''}` : '—'}</td>
             <td className="px-4 py-3 text-center">{m.payoutDays ? `${m.payoutDays} ${m.payoutDays === 1 ? 'día' : 'días'}` : 'Al instante'}</td>
@@ -134,7 +139,13 @@ function PaymentMethodModal({ method, onClose, onSave }: { method: PaymentMethod
     >
       <div className="space-y-3">
         <Input label="Nombre" value={m.name} onChange={e => setM({ ...m, name: e.target.value })} />
-        <Input label="Recargo al cliente en lista Distribuidor (%)" inputMode="decimal" value={m.surchargeWholesalePct || ''} onChange={e => setM({ ...m, surchargeWholesalePct: pct(e.target.value) })} hint="En Detal nunca se cobra recargo." />
+        <Input
+          label="Recargo al cliente en lista Distribuidor (%)"
+          inputMode="decimal"
+          value={m.surchargeWholesalePct || ''}
+          onChange={e => setM({ ...m, surchargeWholesalePct: pct(e.target.value) })}
+          hint="En Detal nunca se cobra recargo."
+        />
         {m.kind === 'entidad' && (
           <>
             <Input label="Comisión que te cobra la entidad (%)" inputMode="decimal" value={m.commissionPct || ''} onChange={e => setM({ ...m, commissionPct: pct(e.target.value) })} />
@@ -172,7 +183,12 @@ function AccountsTab() {
             <tr key={a.id}>
               <td className="px-4 py-3 font-bold">{a.name}</td>
               <td className="px-4 py-3">{a.type === 'caja' ? 'Caja (efectivo)' : a.type === 'banco' ? 'Banco' : 'Billetera'}</td>
-              <td className="px-4 py-3 text-sm text-ink-soft">{staticData.paymentMethods.filter(m => m.accountId === a.id || (!m.accountId && a.type === 'caja' && m.kind === 'inmediato')).map(m => m.name).join(', ') || '—'}</td>
+              <td className="px-4 py-3 text-sm text-ink-soft">
+                {staticData.paymentMethods
+                  .filter(m => m.accountId === a.id || (!m.accountId && a.type === 'caja' && m.kind === 'inmediato'))
+                  .map(m => m.name)
+                  .join(', ') || '—'}
+              </td>
             </tr>
           ))}
         </Table>
@@ -297,16 +313,23 @@ function UserModal({ initial, onClose, onSave }: { initial: User | null; onClose
         />
         {u.role !== 'owner' && (
           <>
-            <Select<BranchId>
-              label="Sede"
-              value={u.branch ?? 'armenia'}
-              onChange={branch => setU({ ...u, branch })}
-              options={staticData.branches.map(b => ({ value: b.id, label: b.name }))}
+            <Select<BranchId> label="Sede" value={u.branch ?? 'armenia'} onChange={branch => setU({ ...u, branch })} options={staticData.branches.map(b => ({ value: b.id, label: b.name }))} />
+            <Input
+              label="Descuento máximo sin PIN (%)"
+              inputMode="numeric"
+              value={u.maxDiscountPct ?? 0}
+              onChange={e => setU({ ...u, maxDiscountPct: Math.min(50, Number(e.target.value.replace(/\D/g, '')) || 0) })}
             />
-            <Input label="Descuento máximo sin PIN (%)" inputMode="numeric" value={u.maxDiscountPct ?? 0} onChange={e => setU({ ...u, maxDiscountPct: Math.min(50, Number(e.target.value.replace(/\D/g, '')) || 0) })} />
           </>
         )}
-        <Input label={initial ? 'Nuevo PIN (déjalo vacío para no cambiarlo)' : 'PIN'} type="password" inputMode="numeric" maxLength={6} value={pin} onChange={e => setPin(e.target.value.replace(/\D/g, ''))} />
+        <Input
+          label={initial ? 'Nuevo PIN (déjalo vacío para no cambiarlo)' : 'PIN'}
+          type="password"
+          inputMode="numeric"
+          maxLength={6}
+          value={pin}
+          onChange={e => setPin(e.target.value.replace(/\D/g, ''))}
+        />
         {initial && (
           <label className="flex items-center gap-2 text-sm font-semibold">
             <input type="checkbox" className="size-4 accent-lila-600" checked={u.active ?? true} onChange={e => setU({ ...u, active: e.target.checked })} />
@@ -433,7 +456,12 @@ function InvoicingTab() {
         <div className="font-extrabold">Documentos que se pueden emitir en la caja</div>
         <div className="grid gap-3 md:grid-cols-3">
           <Toggle checked label="Factura electrónica" hint="Siempre activa. Con datos del cliente o a consumidor final." onChange={() => toast('La factura electrónica siempre está disponible')} />
-          <Toggle checked={inv.posEnabled} label="Tiquete POS electrónico" hint="Documento equivalente para consumidor final. Actívalo si la contadora lo indica." onChange={v => set({ posEnabled: v })} />
+          <Toggle
+            checked={inv.posEnabled}
+            label="Tiquete POS electrónico"
+            hint="Documento equivalente para consumidor final. Actívalo si la contadora lo indica."
+            onChange={v => set({ posEnabled: v })}
+          />
           <Toggle
             checked={inv.internalEnabled}
             label="Ventas sin documento electrónico"

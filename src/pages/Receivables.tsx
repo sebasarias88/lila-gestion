@@ -30,7 +30,7 @@ export function ReceivablesPage() {
         title="Addi y Sistecrédito por cobrar"
         subtitle="Cada venta con Addi o Sistecrédito queda aquí con lo que te van a consignar y cuándo. Al recibir la consignación, la comisión se registra sola como gasto."
       />
-      <div className="mb-4 grid gap-3 sm:grid-cols-4">
+      <div className="mb-4 stat-grid grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
         <Stat label="Addi te debe" value={money(sum('addi'))} hint="Paga 1 mes exacto después de cada venta" />
         <Stat label="Sistecrédito te debe" value={money(sum('sistecredito'))} hint="Paga a ~45 días" />
         <Stat label="Entra en los próximos 7 días" value={money(week)} tone="ok" />
@@ -76,7 +76,12 @@ export function ReceivablesPage() {
                 <tr key={r.id} className="hover:bg-lila-50/50">
                   <td className="px-4 py-3">
                     {tab === 'pendiente' && (
-                      <input type="checkbox" className="size-4 accent-lila-600" checked={selected.includes(r.id)} onChange={e => setSelected(s => (e.target.checked ? [...s, r.id] : s.filter(x => x !== r.id)))} />
+                      <input
+                        type="checkbox"
+                        className="size-4 accent-lila-600"
+                        checked={selected.includes(r.id)}
+                        onChange={e => setSelected(s => (e.target.checked ? [...s, r.id] : s.filter(x => x !== r.id)))}
+                      />
                     )}
                   </td>
                   <td className="px-4 py-3 font-bold">{r.saleNumber}</td>

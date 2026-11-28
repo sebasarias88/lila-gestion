@@ -129,7 +129,9 @@ export function WebOrdersPage() {
           </ul>
         )}
       </Card>
-      <p className="mt-3 text-xs text-ink-soft">En el sistema real, la web muestra el stock real de las dos sedes y un pedido pagado con Wompi puede facturarse automáticamente sin tocar ningún botón.</p>
+      <p className="mt-3 text-xs text-ink-soft">
+        En el sistema real, la web muestra el stock real de las dos sedes y un pedido pagado con Wompi puede facturarse automáticamente sin tocar ningún botón.
+      </p>
     </>
   )
 }

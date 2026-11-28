@@ -53,15 +53,24 @@ export function BankPage() {
         title="Bancos y conciliación"
         subtitle="Sube el extracto de Bancolombia: el sistema encuentra a qué venta, consignación o gasto corresponde cada movimiento."
         actions={
-          <Button variant="secondary" icon={<Upload className="size-4" />} onClick={() => toast('En el sistema real subes el extracto en Excel o PDF de Bancolombia. Aquí ya hay uno de ejemplo cargado.', { icon: '🏦' })}>
+          <Button
+            variant="secondary"
+            icon={<Upload className="size-4" />}
+            onClick={() => toast('En el sistema real subes el extracto en Excel o PDF de Bancolombia. Aquí ya hay uno de ejemplo cargado.', { icon: '🏦' })}
+          >
             Subir extracto
           </Button>
         }
       />
-      <div className="mb-4 grid gap-3 sm:grid-cols-3">
+      <div className="mb-4 stat-grid grid grid-cols-2 gap-2 sm:gap-3 sm:grid-cols-3">
         <Stat label="Movimientos del extracto" value={all.length} />
         <Stat label="Conciliados" value={`${done} de ${all.length}`} tone={done === all.length ? 'ok' : undefined} />
-        <Stat label="Sin explicar" value={money(all.filter(l => !l.matchedWith && !candidates.get(l.id)).reduce((a, l) => a + l.amount, 0))} tone="warn" hint="Revísalos: pueden ser cobros del banco o pagos sin registrar" />
+        <Stat
+          label="Sin explicar"
+          value={money(all.filter(l => !l.matchedWith && !candidates.get(l.id)).reduce((a, l) => a + l.amount, 0))}
+          tone="warn"
+          hint="Revísalos: pueden ser cobros del banco o pagos sin registrar"
+        />
       </div>
       <Card>
         {lines.isLoading ? (

@@ -77,7 +77,14 @@ export function PosPage() {
     }
   }
 
-  const sampleCodes = useMemo(() => (products.data ?? []).filter(p => !p.isService).slice(0, 6).map(p => ({ code: p.variants[0].barcodes[0], label: p.name })), [products.data])
+  const sampleCodes = useMemo(
+    () =>
+      (products.data ?? [])
+        .filter(p => !p.isService)
+        .slice(0, 6)
+        .map(p => ({ code: p.variants[0].barcodes[0], label: p.name })),
+    [products.data],
+  )
 
   if (!user) return null
 
@@ -87,7 +94,7 @@ export function PosPage() {
       <div className="flex flex-col gap-4 xl:min-h-0">
         <Card className="p-4">
           <div className="flex flex-wrap items-center gap-3">
-            <div className="relative min-w-64 flex-1">
+            <div className="relative min-w-[min(16rem,100%)] flex-1">
               <ScanBarcode className="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-lila-500" />
               <input
                 ref={scanRef}
@@ -122,9 +129,8 @@ export function PosPage() {
           </div>
         </Card>
 
-        <div className="grid max-h-[60vh] auto-rows-min grid-cols-2 gap-3 overflow-auto pb-2 sm:grid-cols-3 xl:max-h-none xl:min-h-0 xl:flex-1 2xl:grid-cols-4">
-          {products.isLoading &&
-            Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="h-40" />)}
+        <div className="grid auto-rows-min grid-cols-2 gap-3 pb-2 sm:grid-cols-3 xl:min-h-0 xl:flex-1 xl:overflow-auto 2xl:grid-cols-4">
+          {products.isLoading && Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="h-40" />)}
           {results.map(p => (
             <ProductCard key={p.id} product={p} priceList={cart.priceList} branch={branch} flash={flash} onAdd={addVariant} />
           ))}
@@ -138,7 +144,8 @@ export function PosPage() {
       </div>
 
       {/* ── Right: the sale ── */}
-      <Card className="flex min-h-[560px] flex-col overflow-hidden">
+      <Card className="flex min-h-[480px] scroll-mt-3 flex-col overflow-hidden xl:min-h-[560px]">
+        <div id="pos-cart" />
         <div className="space-y-3 border-b border-line p-4">
           <div className="flex items-center justify-between gap-2">
             <Segmented<PriceList>
@@ -175,9 +182,9 @@ export function PosPage() {
           ) : (
             <ul className="divide-y divide-line">
               {lines.map(l => (
-                <li key={l.variantId} className={cx('flex gap-3 px-4 py-3 transition', flash === l.variantId && 'bg-lila-50')}>
+                <li key={l.variantId} className={cx('flex gap-2 px-3 py-3 transition sm:gap-3 sm:px-4', flash === l.variantId && 'bg-lila-50')}>
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-bold">{l.name}</div>
+                    <div className="line-clamp-2 text-sm font-bold leading-snug">{l.name}</div>
                     <div className="text-xs text-ink-soft tabular">
                       {money(l.unitPrice)} c/u {l.taxRate > 0 ? `· IVA ${l.taxRate}%` : '· sin IVA'}
                     </div>
@@ -189,7 +196,11 @@ export function PosPage() {
                     )}
                   </div>
                   <div className="flex items-center gap-1">
-                    <button className="rounded-lg border border-line p-1 hover:bg-muted cursor-pointer" onClick={() => (l.qty > 1 ? cart.setQty(l.variantId, l.qty - 1) : cart.remove(l.variantId))} aria-label="Restar">
+                    <button
+                      className="rounded-lg border border-line p-1 hover:bg-muted cursor-pointer"
+                      onClick={() => (l.qty > 1 ? cart.setQty(l.variantId, l.qty - 1) : cart.remove(l.variantId))}
+                      aria-label="Restar"
+                    >
                       <Minus className="size-3.5" />
                     </button>
                     <input
@@ -201,7 +212,7 @@ export function PosPage() {
                       <Plus className="size-3.5" />
                     </button>
                   </div>
-                  <div className="w-24 text-right">
+                  <div className="w-20 shrink-0 text-right sm:w-24">
                     <div className="text-sm font-extrabold tabular">{money(l.unitPrice * l.qty)}</div>
                     <button className="mt-1 text-ink-soft hover:text-bad cursor-pointer" onClick={() => cart.remove(l.variantId)} aria-label="Quitar">
                       <Trash2 className="ml-auto size-4" />
@@ -253,6 +264,19 @@ export function PosPage() {
         </div>
       </Card>
 
+      {/* Phones and tablets: the sale is below the catalog, so its total and Cobrar stay at hand. */}
+      {lines.length > 0 && (
+        <div className="sticky bottom-0 z-20 -mx-3 -mb-3 flex items-center gap-2 border-t border-line bg-white/95 px-3 py-2.5 shadow-[0_-8px_24px_rgba(42,34,64,0.08)] backdrop-blur sm:-mx-6 sm:-mb-6 sm:px-6 xl:hidden">
+          <button type="button" onClick={() => document.getElementById('pos-cart')?.scrollIntoView({ behavior: 'smooth', block: 'start' })} className="min-w-0 flex-1 cursor-pointer text-left">
+            <div className="text-xs font-bold text-ink-soft">{totals.units} und · Ver la venta</div>
+            <div className="truncate text-xl font-black tabular">{money(totals.total)}</div>
+          </button>
+          <Button size="lg" icon={<Banknote className="size-5" />} onClick={() => setCheckoutOpen(true)}>
+            Cobrar
+          </Button>
+        </div>
+      )}
+
       <Checkout open={checkoutOpen} onClose={() => setCheckoutOpen(false)} lines={lines} docType={docType} customer={customer} />
       <CustomerForm open={customerOpen} onClose={() => setCustomerOpen(false)} onCreated={c => cart.setCustomer(c.id)} />
       <FreightModal open={freightOpen} onClose={() => setFreightOpen(false)} />
@@ -263,7 +287,19 @@ export function PosPage() {
   )
 }
 
-function ProductCard({ product, priceList, branch, flash, onAdd }: { product: Product; priceList: PriceList; branch: 'armenia' | 'quimbaya'; flash: string | null; onAdd: (variantId: string, label: string) => void }) {
+function ProductCard({
+  product,
+  priceList,
+  branch,
+  flash,
+  onAdd,
+}: {
+  product: Product
+  priceList: PriceList
+  branch: 'armenia' | 'quimbaya'
+  flash: string | null
+  onAdd: (variantId: string, label: string) => void
+}) {
   const other = branch === 'armenia' ? 'quimbaya' : 'armenia'
   const v0 = product.variants[0]
   const list = priceList === 'distribuidor' ? v0.priceWholesale : v0.priceRetail
@@ -416,7 +452,6 @@ function QuoteModal({ open, onClose, lines, customerName }: { open: boolean; onC
     </Modal>
   )
 }
-
 
 /** Line discount: up to the seller's limit freely; above it, the owner's PIN. */
 function DiscountModal({ variantId, label, onClose }: { variantId: string; label: string; onClose: () => void }) {

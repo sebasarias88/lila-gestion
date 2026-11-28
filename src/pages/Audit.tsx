@@ -42,16 +42,18 @@ export function AuditPage() {
           <ul className="divide-y divide-line">
             {rows.map(a => (
               <li key={a.id} className="flex items-start gap-3 px-4 py-3">
-                <div className="mt-0.5">{icon[a.severity]}</div>
-                <div className="min-w-0 flex-1">
-                  <div className="font-bold">{a.action}</div>
-                  <div className="text-sm text-ink-soft">{a.detail}</div>
-                </div>
-                <div className="text-right text-xs text-ink-soft">
-                  <div className="font-bold text-ink">{staticData.users.find(u => u.id === a.userId)?.name}</div>
-                  <div>
-                    {a.branch ? branchName[a.branch] + ' · ' : ''}
-                    {dateTime(a.at)}
+                <div className="mt-0.5 shrink-0">{icon[a.severity]}</div>
+                <div className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-start sm:gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="font-bold">{a.action}</div>
+                    <div className="text-sm text-ink-soft">{a.detail}</div>
+                  </div>
+                  <div className="shrink-0 text-xs text-ink-soft sm:text-right">
+                    <div className="font-bold text-ink">{staticData.users.find(u => u.id === a.userId)?.name}</div>
+                    <div>
+                      {a.branch ? branchName[a.branch] + ' · ' : ''}
+                      {dateTime(a.at)}
+                    </div>
                   </div>
                 </div>
               </li>

@@ -96,7 +96,7 @@ export function AccountingPage() {
         <SkeletonRows rows={10} />
       ) : (
         <>
-          <div className="grid gap-3 sm:grid-cols-4">
+          <div className="stat-grid grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
             <Stat label="Asientos del periodo" value={inPeriod.length} hint={label} />
             <Stat
               label="Débitos = Créditos"
@@ -124,7 +124,7 @@ export function AccountingPage() {
             {tab === 'diario' && <Journal entries={inPeriod} nameOf={nameOf} label={label} />}
             {tab === 'prueba' && (
               <Card>
-                <div className="flex items-center justify-between border-b border-line p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line p-4">
                   <div className="font-extrabold">Balance de prueba · {label}</div>
                   <Button
                     variant="secondary"
@@ -223,7 +223,7 @@ function Journal({ entries, nameOf, label }: { entries: JournalEntry[]; nameOf: 
     )
   return (
     <Card>
-      <div className="flex items-center justify-between border-b border-line p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line p-4">
         <div className="font-extrabold">
           Libro diario · {label} <span className="font-normal text-ink-soft">({entries.length} asientos)</span>
         </div>
@@ -240,17 +240,18 @@ function Journal({ entries, nameOf, label }: { entries: JournalEntry[]; nameOf: 
               <b>{e.doc}</b>
               <span className="text-ink-soft">{e.concept}</span>
             </div>
-            <table className="w-full text-sm">
+            <table className="w-full text-xs sm:text-sm">
               <tbody>
                 {e.lines.map((l, i) => (
                   <tr key={i}>
-                    <td className={cx('w-28 py-0.5 font-mono', l.credit > 0 && 'pl-6')}>{nameOf.get(l.account)?.code}</td>
-                    <td className={cx('py-0.5', l.credit > 0 && 'pl-6')}>
+                    <td className={cx('hidden w-28 py-0.5 font-mono sm:table-cell', l.credit > 0 && 'sm:pl-6')}>{nameOf.get(l.account)?.code}</td>
+                    <td className={cx('py-0.5 pr-2', l.credit > 0 && 'pl-4 sm:pl-6')}>
+                      <span className="block font-mono text-[11px] text-ink-soft sm:hidden">{nameOf.get(l.account)?.code}</span>
                       {nameOf.get(l.account)?.name}
                       {l.third && <span className="text-ink-soft"> · {l.third}</span>}
                     </td>
-                    <td className="w-32 py-0.5 text-right tabular">{l.debit ? money(l.debit) : ''}</td>
-                    <td className="w-32 py-0.5 text-right tabular">{l.credit ? money(l.credit) : ''}</td>
+                    <td className="w-24 py-0.5 text-right tabular sm:w-32">{l.debit ? money(l.debit) : ''}</td>
+                    <td className="w-24 py-0.5 text-right tabular sm:w-32">{l.credit ? money(l.credit) : ''}</td>
                   </tr>
                 ))}
               </tbody>
@@ -298,7 +299,7 @@ function Ledger({
       <div className="flex flex-wrap items-end justify-between gap-3 border-b border-line p-4">
         <Select<AccountKey>
           label="Cuenta"
-          className="w-80"
+          className="w-full sm:w-80"
           value={account}
           onChange={setAccount}
           options={puc.map(a => ({
