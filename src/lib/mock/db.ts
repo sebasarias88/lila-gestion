@@ -5,6 +5,16 @@
  */
 import * as seed from './seed'
 import type {
+  Account,
+  BankLine,
+  Branch,
+  Employee,
+  InventoryCount,
+  InvoicingSettings,
+  PaymentMethod,
+  PayrollRun,
+  User,
+  WebOrder,
   AuditEvent,
   AuditSeverity,
   BranchId,
@@ -45,7 +55,17 @@ type DB = {
   collections: ThirdPartyCollection[]
   audit: AuditEvent[]
   drawerOpenings: DrawerOpening[]
-  seq: { pos: number; fe: number; nc: number; quote: number; transfer: number }
+  users: User[]
+  accounts: Account[]
+  paymentMethods: PaymentMethod[]
+  branches: Branch[]
+  invoicing: InvoicingSettings
+  webOrders: WebOrder[]
+  counts: InventoryCount[]
+  bankLines: BankLine[]
+  employees: Employee[]
+  payrollRuns: PayrollRun[]
+  seq: { pos: number; fe: number; nc: number; quote: number; transfer: number; count: number }
 }
 
 const KEY = 'lila-gestion-demo-v1'
@@ -66,13 +86,28 @@ const fresh = (): DB =>
     collections: seed.collections,
     audit: seed.audit,
     drawerOpenings: seed.drawerOpenings,
-    seq: { pos: 6400, fe: 1010, nc: 41, quote: 41, transfer: 118 },
+    users: seed.users,
+    accounts: seed.accounts,
+    paymentMethods: [...seed.paymentMethods, { id: 'wompi', name: 'Wompi (web)', kind: 'inmediato', surchargeWholesalePct: 0, commissionPct: 0, commissionPlusTax: false, payoutDays: 0, accountId: 'bancolombia', opensDrawer: false }],
+    branches: seed.branches,
+    invoicing: seed.invoicing,
+    webOrders: seed.webOrders,
+    counts: seed.counts,
+    bankLines: seed.bankLines,
+    employees: seed.employees,
+    payrollRuns: seed.payrollRuns,
+    seq: { pos: 6400, fe: 1010, nc: 41, quote: 41, transfer: 118, count: 7 },
   })
 
 function load(): DB {
   try {
     const raw = localStorage.getItem(KEY)
-    if (raw) return JSON.parse(raw) as DB
+    // Data saved by an older demo version keeps working: missing parts come from the seed.
+    if (raw) {
+      const base = fresh()
+      const saved = JSON.parse(raw) as Partial<DB>
+      return { ...base, ...saved, seq: { ...base.seq, ...saved.seq } }
+    }
   } catch {
     /* storage unavailable: start fresh */
   }
@@ -93,10 +128,23 @@ function save() {
 const wait = (ms = 350) => new Promise(r => setTimeout(r, ms))
 const now = () => new Date().toISOString()
 
+/** Settings the owner can edit (read synchronously by the screens). */
 export const staticData = {
-  users: seed.users,
-  accounts: seed.accounts,
-  paymentMethods: seed.paymentMethods,
+  get users() {
+    return db.users
+  },
+  get accounts() {
+    return db.accounts
+  },
+  get paymentMethods() {
+    return db.paymentMethods
+  },
+  get branches() {
+    return db.branches
+  },
+  get invoicing() {
+    return db.invoicing
+  },
 }
 
 export const findVariant = (variantId: string) => {
@@ -107,8 +155,20 @@ export const findVariant = (variantId: string) => {
   return null
 }
 
+/** Screens subscribe here to push alerts (Telegram preview and the real bot). */
+type AlertListener = (event: AuditEvent) => void
+const alertListeners = new Set<AlertListener>()
+export const subscribeAlerts = (fn: AlertListener) => {
+  alertListeners.add(fn)
+  return () => alertListeners.delete(fn)
+}
+/** Everything yellow or red, plus clean cash closings (the owner wants to know those too). */
+const NOTIFY_INFO = new Set(['Cierre de caja cuadrado'])
+
 function log(userId: string, branch: BranchId | null, action: string, detail: string, severity: AuditSeverity = 'info') {
-  db.audit.unshift({ id: uid(), at: now(), userId, branch, action, detail, severity })
+  const event: AuditEvent = { id: uid(), at: now(), userId, branch, action, detail, severity }
+  db.audit.unshift(event)
+  if (severity !== 'info' || NOTIFY_INFO.has(action)) alertListeners.forEach(fn => fn(event))
 }
 
 function moveStock(variantId: string, branch: BranchId, qty: number, type: KardexType, ref: string, userId: string) {
@@ -429,7 +489,7 @@ export const api = {
   async verifyCollections(ids: string[], userId: string) {
     await wait(400)
     db.collections.filter(c => ids.includes(c.id)).forEach(c => (c.verified = true))
-    log(userId, null, 'Recaudos verificados', `${ids.length} recaudos cruzados con el sistema de crédito`)
+    log(userId, null, 'Recaudos entregados', `${ids.length} recaudos cruzados con el reporte de la entidad y entregados`)
     save()
   },
   async openDrawer(input: { branch: BranchId; userId: string; reason: string }) {
@@ -459,6 +519,235 @@ export const api = {
     const session = db.cashSessions.find(s => s.id === sessionId)
     if (!session) throw new Error('Caja no encontrada')
     return cashSummary(session)
+  },
+
+  async logDiscount(input: { userId: string; branch: BranchId; product: string; pct: number; approvedBy: string | null }) {
+    log(input.userId, input.branch, input.approvedBy ? 'Descuento autorizado con PIN' : 'Descuento aplicado', `${input.product}: ${input.pct}%`, input.approvedBy ? 'warning' : 'info')
+    save()
+  },
+
+  // ── Settings ───────────────────────────────────────────────
+  async updatePaymentMethod(id: string, patch: Partial<PaymentMethod>, userId: string) {
+    await wait(400)
+    const m = db.paymentMethods.find(x => x.id === id)
+    if (!m) throw new Error('Medio de pago no encontrado')
+    Object.assign(m, patch)
+    log(userId, null, 'Medio de pago modificado', `${m.name}: recargo mayorista ${m.surchargeWholesalePct}%, comisión ${m.commissionPct}%${m.commissionPlusTax ? ' + IVA' : ''}, paga a ${m.payoutDays} días`)
+    save()
+  },
+  async addAccount(name: string, type: Account['type'], userId: string) {
+    await wait(300)
+    db.accounts.push({ id: uid(), name, type })
+    log(userId, null, 'Cuenta creada', name)
+    save()
+  },
+  async updateUser(id: string, patch: Partial<User>, userId: string) {
+    await wait(400)
+    const u = db.users.find(x => x.id === id)
+    if (!u) throw new Error('Usuario no encontrado')
+    Object.assign(u, patch)
+    log(userId, u.branch, patch.pin ? 'PIN cambiado' : 'Usuario modificado', u.name, patch.pin ? 'warning' : 'info')
+    save()
+  },
+  async createUser(input: Omit<User, 'id' | 'active'>, userId: string) {
+    await wait(400)
+    db.users.push({ ...input, id: uid(), active: true })
+    log(userId, input.branch, 'Usuario creado', `${input.name} (${input.role === 'owner' ? 'dueña' : 'vendedora'})`, 'warning')
+    save()
+  },
+  async updateBranch(id: string, patch: Partial<Branch>, userId: string) {
+    await wait(300)
+    const b = db.branches.find(x => x.id === id)
+    if (b) Object.assign(b, patch)
+    log(userId, b?.id ?? null, 'Sede modificada', b?.name ?? '')
+    save()
+  },
+
+  // ── Web orders (lilastore.com.co) ──────────────────────────
+  async webOrders() {
+    await wait()
+    return db.webOrders.slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  },
+  async confirmWebPayment(id: string, userId: string) {
+    await wait(400)
+    const o = db.webOrders.find(x => x.id === id)
+    if (o) o.paid = true
+    log(userId, null, 'Pago de pedido web confirmado', `Pedido #${o?.number}`)
+    save()
+  },
+  /** Bills a paid web order and takes the stock out of the branch that ships it. */
+  async invoiceWebOrder(input: { id: string; branch: BranchId; userId: string; online: boolean }) {
+    const o = db.webOrders.find(x => x.id === input.id)
+    if (!o) throw new Error('Pedido no encontrado')
+    if (!o.paid) throw new Error('El pedido no está pago')
+    const lines = [...o.lines]
+    if (o.shipping) lines.push({ variantId: 'p-fletes-v1', name: 'Fletes y domicilios', qty: 1, unitPrice: o.shipping, taxRate: 0, unitCost: 0, note: `Envío a ${o.city}` })
+    let customerId: string | null = null
+    if (o.wantsInvoice) {
+      let c = db.customers.find(x => x.docNumber === o.customerDoc)
+      if (!c) {
+        c = { id: uid(), name: o.customerName, docType: o.customerDoc.length === 9 ? 'NIT' : 'CC', docNumber: o.customerDoc, email: '', phone: o.phone, city: o.city, address: '', kind: o.priceList === 'distribuidor' ? 'mayorista' : 'detal', reminderEveryDays: 0 }
+        db.customers.push(c)
+      }
+      customerId = c.id
+    }
+    const total = lines.reduce((a, l) => a + l.unitPrice * l.qty, 0)
+    const sale = await api.createSale({
+      id: uid(),
+      docType: o.wantsInvoice ? 'factura' : 'pos',
+      priceList: o.priceList,
+      branch: input.branch,
+      sellerId: input.userId,
+      customerId,
+      lines,
+      payments: [{ methodId: o.paymentMethod.startsWith('Wompi') ? 'wompi' : 'transferencia', accountId: 'bancolombia', amount: total, surcharge: 0 }],
+      online: input.online,
+    })
+    o.saleId = sale.id
+    o.branch = input.branch
+    o.status = 'preparando'
+    log(input.userId, input.branch, 'Pedido web facturado', `Pedido #${o.number} → ${sale.number}`)
+    save()
+    return sale
+  },
+  async setWebOrderStatus(id: string, status: WebOrder['status'], userId: string) {
+    await wait(300)
+    const o = db.webOrders.find(x => x.id === id)
+    if (o) o.status = status
+    log(userId, o?.branch ?? null, 'Pedido web actualizado', `Pedido #${o?.number}: ${status}`)
+    save()
+  },
+  /** Demo button: simulates a new order arriving from the website. */
+  async simulateWebOrder() {
+    await wait(300)
+    const pool = db.products.filter(p => !p.isService).flatMap(p => p.variants.map(v => ({ p, v })))
+    const pickOne = () => pool[Math.floor(Math.random() * pool.length)]
+    const items = [pickOne(), pickOne()]
+    const lines = items.map(({ p, v }) => ({ variantId: v.id, name: `${p.name} · ${v.name}`, qty: 1, unitPrice: v.priceRetail, taxRate: p.taxRate, unitCost: v.cost }))
+    const n = Math.max(...db.webOrders.map(o => o.number)) + 1
+    db.webOrders.push({ id: uid(), number: n, customerName: 'Sara Morales', customerDoc: '1094555666', phone: '3001234567', city: 'Armenia', priceList: 'detal', lines, shipping: 8000, total: lines.reduce((a, l) => a + l.unitPrice, 0) + 8000, paymentMethod: 'Wompi (Nequi)', paid: true, wantsInvoice: false, status: 'nuevo', branch: null, saleId: null, createdAt: now() })
+    log('web', null, 'Nuevo pedido web', `Pedido #${n} · Sara Morales · pagado con Wompi`, 'warning')
+    save()
+  },
+
+  // ── Inventory counts and promotions ───────────────────────
+  async counts() {
+    await wait()
+    return db.counts.slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  },
+  async createCount(input: { branch: BranchId; category: string; userId: string }) {
+    await wait(400)
+    const lines = db.products
+      .filter(p => !p.isService && (input.category === 'Todo' || p.category === input.category))
+      .flatMap(p => p.variants.map(v => ({ variantId: v.id, name: v.name === 'Única' ? p.name : `${p.name} · ${v.name}`, expected: v.stock[input.branch], counted: null })))
+    const c: InventoryCount = { id: uid(), number: `CONT-${String(++db.seq.count).padStart(4, '0')}`, branch: input.branch, scope: input.category, lines, status: 'en_conteo', countedBy: null, approvedBy: null, createdAt: now(), closedAt: null }
+    db.counts.push(c)
+    log(input.userId, input.branch, 'Conteo de inventario iniciado', `${c.number} · ${input.category}`)
+    save()
+    return c
+  },
+  async submitCount(input: { id: string; counted: Record<string, number>; userId: string }) {
+    await wait(500)
+    const c = db.counts.find(x => x.id === input.id)
+    if (!c) throw new Error('Conteo no encontrado')
+    c.lines.forEach(l => (l.counted = input.counted[l.variantId] ?? 0))
+    c.status = 'por_aprobar'
+    c.countedBy = input.userId
+    const diff = c.lines.reduce((a, l) => a + Math.abs((l.counted ?? 0) - l.expected), 0)
+    log(input.userId, c.branch, diff ? 'Conteo con diferencias' : 'Conteo cuadrado', `${c.number} · ${diff} unidades de diferencia`, diff ? 'critical' : 'info')
+    save()
+  },
+  async approveCount(input: { id: string; ownerId: string }) {
+    await wait(600)
+    const c = db.counts.find(x => x.id === input.id)
+    if (!c) throw new Error('Conteo no encontrado')
+    c.lines.forEach(l => {
+      const delta = (l.counted ?? 0) - l.expected
+      if (delta) moveStock(l.variantId, c.branch, delta, 'ajuste', c.number, input.ownerId)
+    })
+    c.status = 'aplicado'
+    c.approvedBy = input.ownerId
+    c.closedAt = now()
+    log(input.ownerId, c.branch, 'Ajuste de inventario aprobado', c.number, 'warning')
+    save()
+  },
+  async setPromotion(input: { variantIds: string[]; pct: number; days: number; userId: string }) {
+    await wait(500)
+    const until = new Date(Date.now() + input.days * 864e5).toISOString()
+    input.variantIds.forEach(id => {
+      const f = findVariant(id)
+      if (f) {
+        f.variant.promoPct = input.pct
+        f.variant.promoUntil = until
+      }
+    })
+    log(input.userId, null, 'Promoción activada', `${input.variantIds.length} productos con ${input.pct}% por ${input.days} días (tienda y web)`)
+    save()
+  },
+
+  // ── Bank reconciliation ───────────────────────────────────
+  async bankLines() {
+    await wait()
+    return db.bankLines.slice().sort((a, b) => b.date.localeCompare(a.date))
+  },
+  async matchBankLine(id: string, ref: string, userId: string) {
+    await wait(300)
+    const l = db.bankLines.find(x => x.id === id)
+    if (l) l.matchedWith = ref
+    log(userId, null, 'Movimiento bancario conciliado', `${l?.description} ↔ ${ref}`)
+    save()
+  },
+
+  // ── Payroll (electronic) ──────────────────────────────────
+  async payroll() {
+    await wait()
+    return { employees: db.employees, runs: db.payrollRuns.slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt)) }
+  },
+  async runPayroll(period: string, userId: string) {
+    await wait(1200)
+    for (const e of db.employees) {
+      if (db.payrollRuns.some(r => r.period === period && r.employeeId === e.id)) continue
+      const devengado = e.salary + e.transportAid
+      const deducciones = Math.round(e.salary * 0.08)
+      db.payrollRuns.push({ id: uid(), period, employeeId: e.id, devengado, deducciones, neto: devengado - deducciones, cune: randomCufe(), status: 'aceptada', createdAt: now() })
+      db.expenses.push({ id: uid(), category: 'Nómina', description: `Nómina ${period} · ${e.name}`, amount: devengado, tax: 0, branch: e.branch, accountId: 'bancolombia', userId, at: now() })
+    }
+    log(userId, null, 'Nómina electrónica enviada', `${period} · ${db.employees.length} empleados aceptados por la DIAN`)
+    save()
+  },
+
+  /** Text of the end-of-day summary the owner receives on Telegram. */
+  async dailySummary() {
+    await wait(400)
+    const day = (iso: string) => new Date(iso).toLocaleDateString('en-CA') // local YYYY-MM-DD
+    const today = day(new Date().toISOString())
+    const sales = db.sales.filter(s => day(s.createdAt) === today && s.status !== 'anulada')
+    const branchTotal = (b: BranchId) => sales.filter(s => s.branch === b).reduce((a, s) => a + s.total, 0)
+    const byMethod = new Map<string, number>()
+    sales.forEach(s => s.payments.forEach(p => byMethod.set(p.methodId, (byMethod.get(p.methodId) ?? 0) + p.amount + p.surcharge)))
+    const gross = sales.reduce((a, s) => a + s.subtotal - s.tax - s.cost, 0)
+    const abonos = db.creditMovements.filter(m => m.type === 'abono' && day(m.at) === today).reduce((a, m) => a + m.amount, 0)
+    const expenses = db.expenses.filter(e => day(e.at) === today).reduce((a, e) => a + e.amount, 0)
+    const returns = db.sales.flatMap(s => s.creditNotes).filter(c => day(c.createdAt) === today)
+    const soon = db.receivables.filter(r => r.status === 'pendiente' && r.dueDate.slice(0, 10) <= new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10)).reduce((a, r) => a + r.net, 0)
+    const cop = (n: number) => '$' + Math.round(n).toLocaleString('es-CO')
+    const methods = [...byMethod.entries()].sort((a, b) => b[1] - a[1]).map(([id, v]) => `  • ${staticData.paymentMethods.find(m => m.id === id)?.name}: ${cop(v)}`).join('\n')
+    return [
+      `📊 <b>Resumen del día · Lila Store</b>`,
+      ``,
+      `Armenia: <b>${cop(branchTotal('armenia'))}</b>`,
+      `Quimbaya: <b>${cop(branchTotal('quimbaya'))}</b>`,
+      `Total: <b>${cop(branchTotal('armenia') + branchTotal('quimbaya'))}</b> en ${sales.length} ventas`,
+      `Ganancia bruta estimada: ${cop(gross)}`,
+      ``,
+      `<b>Por medio de pago</b>`,
+      methods || '  • Sin ventas',
+      ``,
+      `Abonos de fiados: ${cop(abonos)}`,
+      `Gastos: ${cop(expenses)}`,
+      `Devoluciones: ${returns.length ? `${returns.length} por ${cop(returns.reduce((a, c) => a + c.amount, 0))}` : 'ninguna'}`,
+      `Addi y Sistecrédito consignan en 3 días: ${cop(soon)}`,
+    ].join('\n')
   },
 
   // ── Audit ──────────────────────────────────────────────────

@@ -1,9 +1,19 @@
 import { useState, type ReactNode } from 'react'
-import { Link, useRouterState } from '@tanstack/react-router'
+import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import {
   ArrowLeftRight,
+  ClipboardList,
+  DatabaseZap,
+  FileSpreadsheet,
+  Globe,
+  Landmark,
+  PackageSearch,
+  Settings,
+  UsersRound,
   BarChart3,
+  Bell,
   BookUser,
+  CircleHelp,
   Boxes,
   CalendarClock,
   FileText,
@@ -24,23 +34,55 @@ import { useCurrentUser, useSession } from '@/lib/session'
 import { setSimulatedOffline, useOnline } from '@/lib/online'
 import { branchName } from '@/lib/format'
 import { Segmented, cx } from './ui'
+import { HelpChat } from '@/features/assistant/HelpChat'
+import { TelegramPanel } from '@/features/notifications/TelegramPanel'
+import { useNotifications } from '@/features/notifications/notifications'
 import type { BranchId } from '@/lib/types'
 
 type NavItem = { to: string; label: string; icon: ReactNode; ownerOnly?: boolean }
+type NavGroup = { title: string; items: NavItem[] }
 
-const nav: NavItem[] = [
-  { to: '/panel', label: 'Panel', icon: <BarChart3 className="size-5" />, ownerOnly: true },
-  { to: '/caja', label: 'Vender', icon: <ScanBarcode className="size-5" /> },
-  { to: '/ventas', label: 'Ventas', icon: <ReceiptText className="size-5" /> },
-  { to: '/cotizaciones', label: 'Cotizaciones', icon: <FileText className="size-5" /> },
-  { to: '/cierre', label: 'Caja y cierre', icon: <Vault className="size-5" /> },
-  { to: '/clientes', label: 'Clientes y fiados', icon: <BookUser className="size-5" /> },
-  { to: '/inventario', label: 'Inventario', icon: <Boxes className="size-5" /> },
-  { to: '/traslados', label: 'Traslados', icon: <ArrowLeftRight className="size-5" /> },
-  { to: '/compras', label: 'Compras', icon: <Truck className="size-5" />, ownerOnly: true },
-  { to: '/por-cobrar', label: 'Addi y Sistecrédito', icon: <CalendarClock className="size-5" />, ownerOnly: true },
-  { to: '/gastos', label: 'Gastos', icon: <Wallet className="size-5" /> },
-  { to: '/auditoria', label: 'Auditoría', icon: <ShieldAlert className="size-5" />, ownerOnly: true },
+const nav: NavGroup[] = [
+  {
+    title: 'Día a día',
+    items: [
+      { to: '/panel', label: 'Panel', icon: <BarChart3 className="size-5" />, ownerOnly: true },
+      { to: '/caja', label: 'Vender', icon: <ScanBarcode className="size-5" /> },
+      { to: '/ventas', label: 'Ventas', icon: <ReceiptText className="size-5" /> },
+      { to: '/cotizaciones', label: 'Cotizaciones', icon: <FileText className="size-5" /> },
+      { to: '/pedidos-web', label: 'Pedidos web', icon: <Globe className="size-5" /> },
+      { to: '/cierre', label: 'Caja y cierre', icon: <Vault className="size-5" /> },
+      { to: '/clientes', label: 'Clientes y fiados', icon: <BookUser className="size-5" /> },
+    ],
+  },
+  {
+    title: 'Inventario',
+    items: [
+      { to: '/inventario', label: 'Inventario', icon: <Boxes className="size-5" /> },
+      { to: '/traslados', label: 'Traslados', icon: <ArrowLeftRight className="size-5" /> },
+      { to: '/conteos', label: 'Conteos', icon: <ClipboardList className="size-5" /> },
+      { to: '/compras', label: 'Compras', icon: <Truck className="size-5" />, ownerOnly: true },
+      { to: '/sugerido', label: 'Sugerido de compra', icon: <PackageSearch className="size-5" />, ownerOnly: true },
+    ],
+  },
+  {
+    title: 'Dinero',
+    items: [
+      { to: '/por-cobrar', label: 'Addi y Sistecrédito', icon: <CalendarClock className="size-5" />, ownerOnly: true },
+      { to: '/bancos', label: 'Bancos', icon: <Landmark className="size-5" />, ownerOnly: true },
+      { to: '/gastos', label: 'Gastos', icon: <Wallet className="size-5" /> },
+      { to: '/nomina', label: 'Nómina electrónica', icon: <UsersRound className="size-5" />, ownerOnly: true },
+      { to: '/reportes', label: 'Reportes', icon: <FileSpreadsheet className="size-5" />, ownerOnly: true },
+    ],
+  },
+  {
+    title: 'Sistema',
+    items: [
+      { to: '/auditoria', label: 'Auditoría', icon: <ShieldAlert className="size-5" />, ownerOnly: true },
+      { to: '/importar', label: 'Traer datos de Alegra', icon: <DatabaseZap className="size-5" />, ownerOnly: true },
+      { to: '/configuracion', label: 'Configuración', icon: <Settings className="size-5" />, ownerOnly: true },
+    ],
+  },
 ]
 
 export function Shell({ children }: { children: ReactNode }) {
@@ -48,11 +90,15 @@ export function Shell({ children }: { children: ReactNode }) {
   const { logout, setOwnerBranch } = useSession()
   const online = useOnline()
   const path = useRouterState({ select: s => s.location.pathname })
+  const navigate = useNavigate()
   const [open, setOpen] = useState(false)
-  const items = nav.filter(n => isOwner || !n.ownerOnly)
+  const [help, setHelp] = useState(false)
+  const [bell, setBell] = useState(false)
+  const unread = useNotifications(s => s.unread)
+  const groups = nav.map(g => ({ ...g, items: g.items.filter(n => isOwner || !n.ownerOnly) })).filter(g => g.items.length)
 
   const sidebar = (
-    <nav className="flex h-full flex-col gap-1 p-3">
+    <nav className="flex h-full flex-col p-3">
       <div className="mb-4 flex items-center gap-2 px-2 pt-1">
         <div className="grid size-9 place-items-center rounded-xl bg-lila-600 text-lg font-black text-white">L</div>
         <div>
@@ -60,21 +106,30 @@ export function Shell({ children }: { children: ReactNode }) {
           <div className="text-xs text-ink-soft">Demo · datos de prueba</div>
         </div>
       </div>
-      {items.map(n => {
-        const active = path === n.to || path.startsWith(n.to + '/')
-        return (
-          <Link
-            key={n.to}
-            to={n.to}
-            onClick={() => setOpen(false)}
-            className={cx('flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-bold transition', active ? 'bg-lila-600 text-white shadow-sm' : 'text-ink-soft hover:bg-lila-50 hover:text-ink')}
-          >
-            {n.icon}
-            {n.label}
-          </Link>
-        )
-      })}
-      <div className="mt-auto rounded-2xl bg-lila-50 p-3 text-xs text-ink-soft">
+      <div className="-mx-1 min-h-0 flex-1 space-y-4 overflow-auto px-1">
+        {groups.map(g => (
+          <div key={g.title}>
+            <div className="mb-1 px-3 text-[11px] font-extrabold uppercase tracking-wider text-ink-soft/70">{g.title}</div>
+            <div className="space-y-0.5">
+              {g.items.map(n => {
+                const active = path === n.to || path.startsWith(n.to + '/')
+                return (
+                  <Link
+                    key={n.to}
+                    to={n.to}
+                    onClick={() => setOpen(false)}
+                    className={cx('flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-bold transition', active ? 'bg-lila-600 text-white shadow-sm' : 'text-ink-soft hover:bg-lila-50 hover:text-ink')}
+                  >
+                    {n.icon}
+                    {n.label}
+                  </Link>
+                )
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="mt-3 rounded-2xl bg-lila-50 p-3 text-xs text-ink-soft">
         <div className="flex items-center gap-1.5 font-bold text-ink">
           <ShoppingBag className="size-4 text-lila-600" /> Conectado a lilastore.com.co
         </div>
@@ -122,16 +177,33 @@ export function Shell({ children }: { children: ReactNode }) {
               {online ? <Wifi className="size-4" /> : <WifiOff className="size-4" />}
               <span className="hidden sm:inline">{online ? 'En línea' : 'Sin internet (simulado)'}</span>
             </button>
+            <button onClick={() => setHelp(true)} className="flex items-center gap-1.5 rounded-xl bg-lila-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-lila-700 cursor-pointer">
+              <CircleHelp className="size-4" />
+              <span className="hidden sm:inline">Ayuda</span>
+            </button>
+            {isOwner && (
+              <button onClick={() => setBell(true)} className="relative rounded-xl p-2 text-ink-soft hover:bg-muted cursor-pointer" title="Alertas que te llegan por Telegram">
+                <Bell className="size-5" />
+                {unread > 0 && <span className="absolute -top-0.5 -right-0.5 grid min-w-5 place-items-center rounded-full bg-bad px-1 text-[11px] font-black text-white">{unread > 9 ? '9+' : unread}</span>}
+              </button>
+            )}
             <div className="hidden text-right sm:block">
               <div className="text-sm font-bold leading-tight">{user?.name}</div>
               <div className="text-xs text-ink-soft">{isOwner ? 'Dueña' : 'Vendedora'}</div>
             </div>
-            <button onClick={logout} className="rounded-lg p-2 text-ink-soft hover:bg-muted cursor-pointer" title="Cambiar de usuario">
+            <button
+              onClick={() => {
+                logout()
+                navigate({ to: '/login' })
+              }}
+              className="rounded-lg p-2 text-ink-soft hover:bg-muted cursor-pointer" title="Cambiar de usuario">
               <LogOut className="size-5" />
             </button>
           </div>
         </header>
         <main className="min-h-0 flex-1 overflow-auto p-4 sm:p-6">{children}</main>
+        <HelpChat open={help} onClose={() => setHelp(false)} />
+        {isOwner && <TelegramPanel open={bell} onClose={() => setBell(false)} />}
       </div>
     </div>
   )

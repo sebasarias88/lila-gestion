@@ -17,7 +17,7 @@ export function LoginPage() {
         </div>
         <div className="rounded-3xl border border-line bg-white p-3 shadow-xl shadow-lila-600/5">
           <p className="px-3 pt-2 pb-3 text-sm font-bold text-ink-soft">¿Quién va a usar el sistema?</p>
-          {staticData.users.map(u => (
+          {staticData.users.filter(u => u.active).map(u => (
             <button
               key={u.id}
               onClick={() => {

@@ -1,5 +1,12 @@
 import type {
   Account,
+  BankLine,
+  Branch,
+  Employee,
+  InventoryCount,
+  InvoicingSettings,
+  PayrollRun,
+  WebOrder,
   AuditEvent,
   BranchId,
   CashSession,
@@ -28,7 +35,11 @@ const rnd = () => {
   return (s - 1) / 2147483646
 }
 const pick = <T,>(arr: T[]): T => arr.at(Math.floor(rnd() * arr.length)) as T
-const ean = () => '77' + Array.from({ length: 11 }, () => Math.floor(rnd() * 10)).join('')
+const ean = () => {
+  const base = '77' + Array.from({ length: 10 }, () => Math.floor(rnd() * 10)).join('')
+  const sum = base.split('').reduce((a, n, i) => a + Number(n) * (i % 2 ? 3 : 1), 0)
+  return base + ((10 - (sum % 10)) % 10)
+}
 const daysAgo = (d: number, h = 10, m = 0) => {
   const t = new Date()
   t.setDate(t.getDate() - d)
@@ -42,9 +53,9 @@ const inDays = (d: number) => {
 }
 
 export const users: User[] = [
-  { id: 'u-diana', name: 'Diana', role: 'owner', branch: null, pin: '1234' },
-  { id: 'u-valentina', name: 'Valentina', role: 'seller', branch: 'armenia' },
-  { id: 'u-camila', name: 'Camila', role: 'seller', branch: 'quimbaya' },
+  { id: 'u-diana', name: 'Diana', role: 'owner', branch: null, pin: '1234', maxDiscountPct: 100, active: true },
+  { id: 'u-valentina', name: 'Valentina', role: 'seller', branch: 'armenia', maxDiscountPct: 5, active: true },
+  { id: 'u-camila', name: 'Camila', role: 'seller', branch: 'quimbaya', maxDiscountPct: 5, active: true },
 ]
 
 export const accounts: Account[] = [
@@ -94,7 +105,7 @@ const defs: Def[] = [
   ['Corrector líquido', 'Samy', 'Rostro', 21000, 15000, 8200, ['Claro', 'Medio']],
 ]
 
-const branches: BranchId[] = ['armenia', 'quimbaya']
+const branchIds: BranchId[] = ['armenia', 'quimbaya']
 
 export const products: Product[] = defs.map((d, i) => {
   const [name, brand, category, retail, wholesale, cost, vars, tax = 19] = d
@@ -113,7 +124,7 @@ export const products: Product[] = defs.map((d, i) => {
       stock: { armenia: 2 + Math.floor(rnd() * 18), quimbaya: Math.floor(rnd() * 12) },
       minStock: 4,
       lots: expiringSoon
-        ? [{ code: `L${2600 + i * 7 + j}`, expiresAt: inDays(12 + ((i * 5 + j) % 40)), qty: 3 + (j % 4), branch: pick(branches) }]
+        ? [{ code: `L${2600 + i * 7 + j}`, expiresAt: inDays(12 + ((i * 5 + j) % 40)), qty: 3 + (j % 4), branch: pick(branchIds) }]
         : [{ code: `L${2700 + i * 7 + j}`, expiresAt: inDays(200 + i * 9), qty: 6, branch: 'armenia' }],
     }
   })
@@ -358,7 +369,7 @@ export const kardex: KardexEntry[] = []
 products.forEach(p =>
   p.variants.forEach(v => {
     if (p.isService) return
-    branches.forEach(b => {
+    branchIds.forEach(b => {
       kardex.push({ id: `k-i-${v.id}-${b}`, variantId: v.id, branch: b, type: 'inicial', qty: v.stock[b] + 4, balance: v.stock[b] + 4, ref: 'Importado de Alegra', userId: 'u-diana', at: daysAgo(20) })
       if (v.stock[b] > 0) {
         kardex.push({ id: `k-s-${v.id}-${b}`, variantId: v.id, branch: b, type: 'venta', qty: -4, balance: v.stock[b], ref: 'Ventas del periodo', userId: b === 'armenia' ? 'u-valentina' : 'u-camila', at: daysAgo(5) })
@@ -390,4 +401,89 @@ export const audit: AuditEvent[] = [
 
 export const drawerOpenings = [
   { id: 'd-1', at: daysAgo(0, 9, 55), userId: 'u-camila', branch: 'quimbaya' as BranchId, reason: 'Cambio de billete', saleId: null },
+]
+
+export const branches: Branch[] = [
+  { id: 'armenia', name: 'Armenia', address: 'Cra 15 Calle 16 esquina, local 4', phone: '3150000001', cashBase: 200000 },
+  { id: 'quimbaya', name: 'Quimbaya', address: 'Calle 18 # 5-23', phone: '3150000002', cashBase: 150000 },
+]
+
+export const invoicing: InvoicingSettings = {
+  provider: 'Proveedor tecnológico (por definir)',
+  environment: 'habilitacion',
+  posPrefix: 'POSE',
+  fePrefix: 'LILA',
+  resolution: '18764000000000 (demo)',
+  rangeFrom: 1,
+  rangeTo: 50000,
+  validUntil: inDays(540),
+}
+
+const wl = (i: number, qty: number, list: 'detal' | 'distribuidor'): SaleLine => {
+  const { p, v } = allVariants.at(i)!
+  return { variantId: v.id, name: `${p.name} · ${v.name}`, qty, unitPrice: list === 'detal' ? v.priceRetail : v.priceWholesale, taxRate: p.taxRate, unitCost: v.cost }
+}
+const webOrder = (n: number, name: string, doc: string, phone: string, city: string, lines: SaleLine[], shipping: number, method: string, paid: boolean, wantsInvoice: boolean, minutesAgo: number, list: 'detal' | 'distribuidor' = 'detal'): WebOrder => ({
+  id: `w-${n}`,
+  number: n,
+  customerName: name,
+  customerDoc: doc,
+  phone,
+  city,
+  priceList: list,
+  lines,
+  shipping,
+  total: lines.reduce((a, l) => a + l.unitPrice * l.qty, 0) + shipping,
+  paymentMethod: method,
+  paid,
+  wantsInvoice,
+  status: 'nuevo',
+  branch: null,
+  saleId: null,
+  createdAt: new Date(Date.now() - minutesAgo * 60000).toISOString(),
+})
+
+export const webOrders: WebOrder[] = [
+  webOrder(1043, 'Juliana Restrepo', '1094932210', '3104455667', 'Pereira', [wl(0, 2, 'detal'), wl(11, 1, 'detal')], 12500, 'Wompi (tarjeta)', true, true, 18),
+  webOrder(1042, 'Natalia Gómez', '1097112983', '3017788990', 'Armenia', [wl(6, 1, 'detal')], 0, 'Transferencia', false, false, 95),
+  webOrder(1041, 'Belleza Express Tuluá', '901334221', '3189900112', 'Tuluá', [wl(2, 6, 'distribuidor'), wl(9, 6, 'distribuidor'), wl(15, 12, 'distribuidor')], 18000, 'Wompi (PSE)', true, true, 260, 'distribuidor'),
+]
+
+export const employees: Employee[] = [
+  { id: 'e-valentina', name: 'Valentina Ríos', docNumber: '1094887001', branch: 'armenia', salary: 1423500, transportAid: 200000, startDate: daysAgo(400) },
+  { id: 'e-camila', name: 'Camila Duque', docNumber: '1094887002', branch: 'quimbaya', salary: 1423500, transportAid: 200000, startDate: daysAgo(210) },
+]
+
+export const payrollRuns: PayrollRun[] = employees.map(e => {
+  const devengado = e.salary + e.transportAid
+  const deducciones = Math.round(e.salary * 0.08)
+  return { id: `pr-${e.id}`, period: 'Octubre 2026', employeeId: e.id, devengado, deducciones, neto: devengado - deducciones, cune: randomCufe(), status: 'aceptada' as const, createdAt: daysAgo(27) }
+})
+
+/** Bancolombia statement lines to reconcile: some match sales or Addi deposits, some don't. */
+export const bankLines: BankLine[] = [
+  { id: 'b-1', accountId: 'bancolombia', date: daysAgo(9), description: 'ABONO ADDI SAS', amount: 902520, matchedWith: null },
+  { id: 'b-2', accountId: 'bancolombia', date: daysAgo(12), description: 'ABONO SISTECREDITO', amount: 1447500, matchedWith: null },
+  { id: 'b-3', accountId: 'bancolombia', date: daysAgo(1), description: 'TRANSF LLAVE @lilastore', amount: 44000, matchedWith: null },
+  { id: 'b-4', accountId: 'bancolombia', date: daysAgo(12), description: 'PAGO ARRIENDO LOCAL ARMENIA', amount: -3200000, matchedWith: null },
+  { id: 'b-5', accountId: 'bancolombia', date: daysAgo(2), description: 'CUOTA MANEJO TARJETA', amount: -18900, matchedWith: null },
+  { id: 'b-6', accountId: 'bancolombia', date: daysAgo(3), description: 'TRANSF NAL DE BELLEZA EXPRESS', amount: 386000, matchedWith: null },
+]
+
+export const counts: InventoryCount[] = [
+  {
+    id: 'ic-1',
+    number: 'CONT-0007',
+    branch: 'quimbaya',
+    scope: 'Labios',
+    lines: [0, 1, 2, 3].map(i => {
+      const { p, v } = allVariants.at(i)!
+      return { variantId: v.id, name: `${p.name} · ${v.name}`, expected: v.stock.quimbaya, counted: i === 2 ? Math.max(0, v.stock.quimbaya - 1) : v.stock.quimbaya }
+    }),
+    status: 'por_aprobar',
+    countedBy: 'u-camila',
+    approvedBy: null,
+    createdAt: daysAgo(0, 9, 10),
+    closedAt: null,
+  },
 ]

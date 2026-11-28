@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
-import { AlertTriangle, Barcode, CalendarX2, History, Plus, Printer } from 'lucide-react'
+import { AlertTriangle, Barcode, BadgePercent, CalendarX2, History, Plus, Printer, Tags } from 'lucide-react'
 import { api, staticData } from '@/lib/mock/db'
 import { qk, useAction, useKardex, useProducts } from '@/lib/queries'
 import { useCurrentUser } from '@/lib/session'
 import { branchName, dateOnly, dateTime, daysFromNow, money } from '@/lib/format'
-import { variantLabel } from '@/lib/pricing'
+import { activePromo, variantLabel } from '@/lib/pricing'
+import { Barcode as BarcodeSvg } from '@/components/Barcode'
+import { printPage } from '@/lib/external'
 import type { KardexType, Product, Variant } from '@/lib/types'
 import { Badge, Button, Card, Input, Modal, PageHeader, Segmented, SkeletonRows, Stat, Table } from '@/components/ui'
 
@@ -28,6 +30,8 @@ export function InventoryPage() {
   const [filter, setFilter] = useState<Filter>('todos')
   const [kardexFor, setKardexFor] = useState<{ p: Product; v: Variant } | null>(null)
   const [barcodeFor, setBarcodeFor] = useState<{ p: Product; v: Variant } | null>(null)
+  const [promoOpen, setPromoOpen] = useState(false)
+  const [labelsOpen, setLabelsOpen] = useState(false)
 
   const rows = useMemo(() => {
     const term = q.trim().toLowerCase()
@@ -56,6 +60,16 @@ export function InventoryPage() {
       <Card>
         <div className="flex flex-wrap items-center gap-3 border-b border-line p-4">
           <Input placeholder="Buscar producto, marca o código…" value={q} onChange={e => setQ(e.target.value)} className="w-72" />
+          <div className="ml-auto flex flex-wrap gap-2">
+            {isOwner && filter === 'vencer' && rows.length > 0 && (
+              <Button size="sm" icon={<BadgePercent className="size-4" />} onClick={() => setPromoOpen(true)}>
+                Poner en promoción ({rows.length})
+              </Button>
+            )}
+            <Button size="sm" variant="secondary" icon={<Tags className="size-4" />} disabled={!rows.length} onClick={() => setLabelsOpen(true)}>
+              Etiquetas
+            </Button>
+          </div>
           <Segmented<Filter>
             value={filter}
             onChange={setFilter}
@@ -81,6 +95,7 @@ export function InventoryPage() {
                     <div className="text-xs text-ink-soft">
                       {p.brand} · {p.category} · IVA {p.taxRate}%
                     </div>
+                    {activePromo(v) > 0 && <Badge tone="bad">Promo −{activePromo(v)}% hasta {dateOnly(v.promoUntil!)}</Badge>}
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex max-w-56 flex-wrap gap-1">
@@ -127,6 +142,8 @@ export function InventoryPage() {
         )}
       </Card>
       {kardexFor && <KardexModal p={kardexFor.p} v={kardexFor.v} onClose={() => setKardexFor(null)} />}
+      {promoOpen && <PromoModal variants={rows.map(r => r.v)} onClose={() => setPromoOpen(false)} />}
+      {labelsOpen && <LabelsModal rows={rows.slice(0, 30)} onClose={() => setLabelsOpen(false)} />}
       {barcodeFor && <BarcodeModal p={barcodeFor.p} v={barcodeFor.v} onClose={() => setBarcodeFor(null)} />}
     </>
   )
@@ -209,6 +226,75 @@ function BarcodeModal({ p, v, onClose }: { p: Product; v: Variant; onClose: () =
       </div>
       <Input label="Escanea o escribe el nuevo código" autoFocus value={code} onChange={e => setCode(e.target.value.replace(/\s/g, ''))} onKeyDown={e => e.key === 'Enter' && code.length >= 6 && save()} />
       <p className="mt-2 text-xs text-ink-soft">Cuando el proveedor cambia el empaque y llega con otro código, solo lo agregas aquí. Sin crear atributos ni productos nuevos.</p>
+    </Modal>
+  )
+}
+
+/** Expiring products: one click puts them on sale in the store and on the website. */
+function PromoModal({ variants, onClose }: { variants: Variant[]; onClose: () => void }) {
+  const { user } = useCurrentUser()
+  const [pct, setPct] = useState(20)
+  const [days, setDays] = useState(15)
+  const set = useAction(api.setPromotion, [qk.products, qk.audit])
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Promoción por vencimiento"
+      size="sm"
+      footer={
+        <Button
+          icon={<BadgePercent className="size-4" />}
+          loading={set.isPending}
+          onClick={async () => {
+            await set.mutateAsync({ variantIds: variants.map(v => v.id), pct, days, userId: user!.id })
+            toast.success(`${variants.length} productos en promoción. Ya salen con el descuento en la caja y en lilastore.com.co.`)
+            onClose()
+          }}
+        >
+          Activar promoción
+        </Button>
+      }
+    >
+      <p className="mb-3 text-sm text-ink-soft">{variants.length} productos vencen en los próximos 60 días. Mejor venderlos con descuento que perderlos.</p>
+      <div className="mb-3 flex flex-wrap gap-2">
+        {[10, 15, 20, 30, 40].map(n => (
+          <button key={n} onClick={() => setPct(n)} className={`rounded-xl px-3 py-2 text-sm font-bold cursor-pointer ${pct === n ? 'bg-lila-600 text-white' : 'bg-muted hover:bg-lila-100'}`}>
+            {n}%
+          </button>
+        ))}
+      </div>
+      <Input label="Días de la promoción" inputMode="numeric" value={days} onChange={e => setDays(Math.min(90, Number(e.target.value.replace(/\D/g, '')) || 1))} />
+    </Modal>
+  )
+}
+
+/** Printable price labels with a real EAN-13 barcode. */
+function LabelsModal({ rows, onClose }: { rows: { p: Product; v: Variant }[]; onClose: () => void }) {
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Etiquetas (${rows.length})`}
+      size="xl"
+      footer={
+        <Button icon={<Printer className="size-4" />} onClick={printPage}>
+          Imprimir etiquetas
+        </Button>
+      }
+    >
+      <div className="print-labels grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+        {rows.map(({ p, v }) => (
+          <div key={v.id} className="rounded-lg border border-dashed border-line bg-white p-2 text-center text-black">
+            <div className="truncate text-[11px] font-bold">{variantLabel(p, v.name)}</div>
+            <div className="text-sm font-black">
+              {money(Math.round(v.priceRetail * (1 - activePromo(v) / 100)))}
+              {activePromo(v) > 0 && <span className="ml-1 text-[10px] font-bold">−{activePromo(v)}%</span>}
+            </div>
+            {v.barcodes[0] && <BarcodeSvg code={v.barcodes[0]} height={36} />}
+          </div>
+        ))}
+      </div>
     </Modal>
   )
 }

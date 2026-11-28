@@ -8,6 +8,7 @@ import { dateOnly, dateTime, money } from '@/lib/format'
 import type { CreditMovement, Customer } from '@/lib/types'
 import { Badge, Button, Card, Empty, Input, Modal, MoneyInput, PageHeader, Select, SkeletonRows, Stat, Table } from '@/components/ui'
 import { CustomerForm } from '@/components/CustomerForm'
+import { openExternal } from '@/lib/external'
 
 export function CustomersPage() {
   const customers = useCustomers()
@@ -34,7 +35,7 @@ export function CustomersPage() {
 
   const remind = (c: Customer, balance: number) => {
     const text = `Hola ${c.name.split(' ')[0]} 💜, te saludamos de Lila Store. Te recordamos que tienes un saldo pendiente de ${money(balance)}. Puedes abonar por Nequi, Daviplata, llave o en cualquiera de nuestras sedes. ¡Gracias!`
-    window.open(`https://wa.me/57${c.phone}?text=${encodeURIComponent(text)}`, '_blank')
+    openExternal(`https://wa.me/57${c.phone}?text=${encodeURIComponent(text)}`)
   }
 
   return (

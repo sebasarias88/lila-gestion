@@ -71,7 +71,9 @@ body {
   .print-area,
   .print-area *,
   .print-quote,
-  .print-quote * {
+  .print-quote *,
+  .print-labels,
+  .print-labels * {
     visibility: visible !important;
   }
   .print-area {
@@ -80,6 +82,10 @@ body {
     width: 80mm;
     box-shadow: none !important;
     page: ticket;
+  }
+  .print-labels {
+    position: absolute;
+    inset: 0;
   }
   .print-quote {
     position: absolute;

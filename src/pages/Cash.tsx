@@ -123,7 +123,7 @@ export function CashPage() {
               <div className="font-extrabold">Recaudos de crédito recibidos</div>
               <span className="font-bold tabular">{money(summary.data.collectionsTotal)}</span>
             </div>
-            <p className="mb-3 text-xs text-ink-soft">Plata de terceros que entra a la caja. En la tarde se cruza con el reporte del sistema de crédito.</p>
+            <p className="mb-3 text-xs text-ink-soft">Cuotas que la gente viene a pagar de su crédito. No es una venta (nunca queda doble): es plata que se le entrega a la entidad y se cruza con su reporte.</p>
             <ul className="space-y-2 text-sm">
               {summary.data.collections.map(c => (
                 <li key={c.id} className="flex items-center justify-between gap-2">
@@ -132,7 +132,7 @@ export function CashPage() {
                   </span>
                   <span className="flex items-center gap-2">
                     <span className="font-bold tabular">{money(c.amount)}</span>
-                    {c.verified ? <Badge tone="ok">Cruzado</Badge> : <Badge tone="warn">Por cruzar</Badge>}
+                    {c.verified ? <Badge tone="ok">Entregado</Badge> : <Badge tone="warn">Por entregar</Badge>}
                   </span>
                 </li>
               ))}
@@ -146,10 +146,10 @@ export function CashPage() {
                 loading={verify.isPending}
                 onClick={async () => {
                   await verify.mutateAsync(summary.data!.collections.filter(c => !c.verified).map(c => c.id))
-                  toast.success('Recaudos cruzados con el sistema de crédito')
+                  toast.success('Recaudos cruzados con el reporte y entregados a la entidad')
                 }}
               >
-                Marcar como cruzados
+                Cruzar y marcar entregados
               </Button>
             )}
           </Card>
@@ -270,7 +270,7 @@ function CollectionModal({ onClose }: { onClose: () => void }) {
           loading={create.isPending}
           onClick={async () => {
             await create.mutateAsync({ entity, customerName: name, customerDoc: doc, amount, branch, userId: user!.id })
-            toast.success('Recaudo registrado. Aparece en el cierre para cruzarlo.')
+            toast.success('Recaudo registrado. No cuenta como venta; aparece en el cierre para entregarlo.')
             onClose()
           }}
         >

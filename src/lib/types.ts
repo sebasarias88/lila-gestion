@@ -10,6 +10,9 @@ export type User = {
   /** Sellers only see their own branch. The owner sees every branch. */
   branch: BranchId | null
   pin?: string
+  /** Max line discount without the owner's PIN. */
+  maxDiscountPct: number
+  active: boolean
 }
 
 export type Lot = { code: string; expiresAt: string; qty: number; branch: BranchId }
@@ -28,6 +31,9 @@ export type Variant = {
   stock: Record<BranchId, number>
   minStock: number
   lots: Lot[]
+  /** Active promotion (e.g. products close to expiring): percent off until a date. */
+  promoPct?: number
+  promoUntil?: string
 }
 
 export type Product = {
@@ -82,6 +88,8 @@ export type SaleLine = {
   taxRate: number
   unitCost: number
   note?: string
+  /** Percent discount applied on this line (already reflected in unitPrice). */
+  discountPct?: number
 }
 
 export type Payment = {
@@ -262,3 +270,93 @@ export type AuditEvent = {
 }
 
 export type DrawerOpening = { id: string; at: string; userId: string; branch: BranchId; reason: string; saleId: string | null }
+
+export type Branch = { id: BranchId; name: string; address: string; phone: string; cashBase: number }
+
+export type InvoicingSettings = {
+  provider: string
+  environment: 'habilitacion' | 'produccion'
+  posPrefix: string
+  fePrefix: string
+  resolution: string
+  rangeFrom: number
+  rangeTo: number
+  validUntil: string
+}
+
+export type WebOrder = {
+  id: string
+  number: number
+  customerName: string
+  customerDoc: string
+  phone: string
+  city: string
+  priceList: PriceList
+  lines: SaleLine[]
+  shipping: number
+  total: number
+  paymentMethod: string
+  paid: boolean
+  wantsInvoice: boolean
+  status: 'nuevo' | 'preparando' | 'despachado'
+  branch: BranchId | null
+  saleId: string | null
+  createdAt: string
+}
+
+export type CountLine = { variantId: string; name: string; expected: number; counted: number | null }
+
+export type InventoryCount = {
+  id: string
+  number: string
+  branch: BranchId
+  scope: string
+  lines: CountLine[]
+  status: 'en_conteo' | 'por_aprobar' | 'aplicado'
+  countedBy: string | null
+  approvedBy: string | null
+  createdAt: string
+  closedAt: string | null
+}
+
+export type Promotion = {
+  id: string
+  variantId: string
+  name: string
+  pct: number
+  until: string
+  reason: 'vencimiento' | 'manual'
+  channels: ('tienda' | 'web')[]
+  createdAt: string
+}
+
+export type BankLine = {
+  id: string
+  accountId: string
+  date: string
+  description: string
+  amount: number
+  matchedWith: string | null
+}
+
+export type Employee = {
+  id: string
+  name: string
+  docNumber: string
+  branch: BranchId
+  salary: number
+  transportAid: number
+  startDate: string
+}
+
+export type PayrollRun = {
+  id: string
+  period: string
+  employeeId: string
+  devengado: number
+  deducciones: number
+  neto: number
+  cune: string | null
+  status: 'pendiente' | 'aceptada'
+  createdAt: string
+}

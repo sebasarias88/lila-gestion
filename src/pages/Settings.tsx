@@ -1,0 +1,419 @@
+import { useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import toast from 'react-hot-toast'
+import { Bell, Building2, CreditCard, FileBadge2, KeyRound, Landmark, Plus, Save, Users } from 'lucide-react'
+import { api, staticData } from '@/lib/mock/db'
+import { useCurrentUser } from '@/lib/session'
+import { branchName, dateOnly, money } from '@/lib/format'
+import type { Account, BranchId, PaymentMethod, User } from '@/lib/types'
+import { Badge, Button, Card, Input, Modal, MoneyInput, PageHeader, Select, Table, cx } from '@/components/ui'
+import { TelegramConnect } from '@/features/notifications/TelegramPanel'
+
+type Tab = 'pagos' | 'cuentas' | 'usuarios' | 'sedes' | 'facturacion' | 'notificaciones'
+
+const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
+  { id: 'pagos', label: 'Medios de pago', icon: <CreditCard className="size-4" /> },
+  { id: 'cuentas', label: 'Cuentas', icon: <Landmark className="size-4" /> },
+  { id: 'usuarios', label: 'Usuarios y PIN', icon: <Users className="size-4" /> },
+  { id: 'sedes', label: 'Sedes', icon: <Building2 className="size-4" /> },
+  { id: 'facturacion', label: 'Facturación DIAN', icon: <FileBadge2 className="size-4" /> },
+  { id: 'notificaciones', label: 'Notificaciones', icon: <Bell className="size-4" /> },
+]
+
+/** Settings live in the demo backend; bumping this forces the screen to re-read them after a save. */
+function useRefresh() {
+  const [, setN] = useState(0)
+  const qc = useQueryClient()
+  return () => {
+    setN(n => n + 1)
+    void qc.invalidateQueries()
+  }
+}
+
+export function SettingsPage() {
+  const [tab, setTab] = useState<Tab>('pagos')
+  return (
+    <>
+      <PageHeader title="Configuración" subtitle="Todo lo que cambia el funcionamiento del sistema. Cada cambio queda en auditoría." />
+      <div className="mb-4 flex flex-wrap gap-2">
+        {tabs.map(t => (
+          <button
+            key={t.id}
+            onClick={() => setTab(t.id)}
+            className={cx('flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-bold transition cursor-pointer', tab === t.id ? 'bg-lila-600 text-white' : 'bg-white text-ink-soft hover:bg-lila-50')}
+          >
+            {t.icon}
+            {t.label}
+          </button>
+        ))}
+      </div>
+      {tab === 'pagos' && <PaymentMethodsTab />}
+      {tab === 'cuentas' && <AccountsTab />}
+      {tab === 'usuarios' && <UsersTab />}
+      {tab === 'sedes' && <BranchesTab />}
+      {tab === 'facturacion' && <InvoicingTab />}
+      {tab === 'notificaciones' && (
+        <Card className="max-w-xl space-y-4 p-5">
+          <div>
+            <div className="font-extrabold">Telegram</div>
+            <p className="text-sm text-ink-soft">
+              Las alertas (anulaciones, descuentos con PIN, cajón abierto sin venta, cierres con diferencia, traslados y conteos con faltantes, pedidos web) y el resumen del día llegan al Telegram de Diana. Telegram es gratis y no bloquea cuentas como pasa con
+              WhatsApp no oficial.
+            </p>
+          </div>
+          <TelegramConnect />
+        </Card>
+      )}
+    </>
+  )
+}
+
+function PaymentMethodsTab() {
+  const { user } = useCurrentUser()
+  const refresh = useRefresh()
+  const [edit, setEdit] = useState<PaymentMethod | null>(null)
+  const accountName = (id: string | null) => (id ? staticData.accounts.find(a => a.id === id)?.name : 'Caja de la sede')
+  return (
+    <Card>
+      <Table head={['Medio', 'Tipo', 'Recargo mayorista', 'Comisión que te cobran', 'Te paga a', 'Entra a', '']}>
+        {staticData.paymentMethods.map(m => (
+          <tr key={m.id}>
+            <td className="px-4 py-3 font-bold">{m.name}</td>
+            <td className="px-4 py-3">{m.kind === 'entidad' ? <Badge tone="lila">Entidad (cuenta por cobrar)</Badge> : m.kind === 'fiado' ? <Badge tone="warn">Fiado</Badge> : <Badge>Inmediato</Badge>}</td>
+            <td className="px-4 py-3 text-center tabular">{m.surchargeWholesalePct ? `${m.surchargeWholesalePct}%` : '—'}</td>
+            <td className="px-4 py-3 text-center tabular">{m.commissionPct ? `${m.commissionPct}%${m.commissionPlusTax ? ' + IVA' : ''}` : '—'}</td>
+            <td className="px-4 py-3 text-center">{m.payoutDays ? `${m.payoutDays} ${m.payoutDays === 1 ? 'día' : 'días'}` : 'Al instante'}</td>
+            <td className="px-4 py-3">{m.kind === 'fiado' ? 'Cuenta del cliente' : accountName(m.accountId)}</td>
+            <td className="px-4 py-3">
+              <Button size="sm" variant="ghost" onClick={() => setEdit({ ...m })}>
+                Editar
+              </Button>
+            </td>
+          </tr>
+        ))}
+      </Table>
+      {edit && (
+        <PaymentMethodModal
+          method={edit}
+          onClose={() => setEdit(null)}
+          onSave={async patch => {
+            await api.updatePaymentMethod(edit.id, patch, user!.id)
+            toast.success('Medio de pago actualizado. La caja ya usa los nuevos valores.')
+            setEdit(null)
+            refresh()
+          }}
+        />
+      )}
+    </Card>
+  )
+}
+
+function PaymentMethodModal({ method, onClose, onSave }: { method: PaymentMethod; onClose: () => void; onSave: (p: Partial<PaymentMethod>) => Promise<void> }) {
+  const [m, setM] = useState(method)
+  const [saving, setSaving] = useState(false)
+  const pct = (v: string) => Math.min(30, Number(v.replace(',', '.').replace(/[^\d.]/g, '')) || 0)
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={method.name}
+      size="sm"
+      footer={
+        <Button
+          icon={<Save className="size-4" />}
+          loading={saving}
+          onClick={async () => {
+            setSaving(true)
+            await onSave(m)
+            setSaving(false)
+          }}
+        >
+          Guardar
+        </Button>
+      }
+    >
+      <div className="space-y-3">
+        <Input label="Nombre" value={m.name} onChange={e => setM({ ...m, name: e.target.value })} />
+        <Input label="Recargo al cliente en lista Distribuidor (%)" inputMode="decimal" value={m.surchargeWholesalePct || ''} onChange={e => setM({ ...m, surchargeWholesalePct: pct(e.target.value) })} hint="En Detal nunca se cobra recargo." />
+        {m.kind === 'entidad' && (
+          <>
+            <Input label="Comisión que te cobra la entidad (%)" inputMode="decimal" value={m.commissionPct || ''} onChange={e => setM({ ...m, commissionPct: pct(e.target.value) })} />
+            <label className="flex items-center gap-2 text-sm font-semibold">
+              <input type="checkbox" className="size-4 accent-lila-600" checked={m.commissionPlusTax} onChange={e => setM({ ...m, commissionPlusTax: e.target.checked })} />
+              La comisión tiene IVA aparte (como Addi)
+            </label>
+            <Input label="Días que tarda en pagarte" inputMode="numeric" value={m.payoutDays || ''} onChange={e => setM({ ...m, payoutDays: Number(e.target.value.replace(/\D/g, '')) || 0 })} />
+          </>
+        )}
+        {m.kind !== 'fiado' && (
+          <Select
+            label="¿A qué cuenta entra la plata?"
+            value={m.accountId ?? '__caja'}
+            onChange={v => setM({ ...m, accountId: v === '__caja' ? null : v })}
+            options={[{ value: '__caja', label: 'Caja de la sede (efectivo)' }, ...staticData.accounts.filter(a => a.type !== 'caja').map(a => ({ value: a.id, label: a.name }))]}
+          />
+        )}
+      </div>
+    </Modal>
+  )
+}
+
+function AccountsTab() {
+  const { user } = useCurrentUser()
+  const refresh = useRefresh()
+  const [name, setName] = useState('')
+  const [type, setType] = useState<Account['type']>('banco')
+  const [saving, setSaving] = useState(false)
+  return (
+    <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
+      <Card>
+        <Table head={['Cuenta', 'Tipo', 'Medios que entran aquí']}>
+          {staticData.accounts.map(a => (
+            <tr key={a.id}>
+              <td className="px-4 py-3 font-bold">{a.name}</td>
+              <td className="px-4 py-3">{a.type === 'caja' ? 'Caja (efectivo)' : a.type === 'banco' ? 'Banco' : 'Billetera'}</td>
+              <td className="px-4 py-3 text-sm text-ink-soft">{staticData.paymentMethods.filter(m => m.accountId === a.id || (!m.accountId && a.type === 'caja' && m.kind === 'inmediato')).map(m => m.name).join(', ') || '—'}</td>
+            </tr>
+          ))}
+        </Table>
+      </Card>
+      <Card className="space-y-3 p-5">
+        <div className="font-extrabold">Nueva cuenta</div>
+        <Input label="Nombre" placeholder="Ej: Davivienda ahorros" value={name} onChange={e => setName(e.target.value)} />
+        <Select
+          label="Tipo"
+          value={type}
+          onChange={setType}
+          options={[
+            { value: 'banco', label: 'Banco' },
+            { value: 'billetera', label: 'Billetera (Nequi, Daviplata)' },
+            { value: 'caja', label: 'Caja (efectivo)' },
+          ]}
+        />
+        <Button
+          icon={<Plus className="size-4" />}
+          disabled={name.trim().length < 3}
+          loading={saving}
+          onClick={async () => {
+            setSaving(true)
+            await api.addAccount(name.trim(), type, user!.id)
+            setSaving(false)
+            setName('')
+            toast.success('Cuenta creada')
+            refresh()
+          }}
+        >
+          Crear cuenta
+        </Button>
+      </Card>
+    </div>
+  )
+}
+
+function UsersTab() {
+  const { user } = useCurrentUser()
+  const refresh = useRefresh()
+  const [editing, setEditing] = useState<User | null>(null)
+  const [creating, setCreating] = useState(false)
+  return (
+    <Card>
+      <div className="flex justify-end border-b border-line p-4">
+        <Button icon={<Plus className="size-4" />} onClick={() => setCreating(true)}>
+          Nuevo usuario
+        </Button>
+      </div>
+      <Table head={['Nombre', 'Rol', 'Sede', 'Descuento sin PIN', 'Estado', '']}>
+        {staticData.users.map(u => (
+          <tr key={u.id}>
+            <td className="px-4 py-3 font-bold">{u.name}</td>
+            <td className="px-4 py-3">{u.role === 'owner' ? <Badge tone="lila">Dueña</Badge> : <Badge>Vendedora</Badge>}</td>
+            <td className="px-4 py-3">{u.branch ? branchName[u.branch] : 'Todas'}</td>
+            <td className="px-4 py-3 text-center">{u.role === 'owner' ? 'Sin límite' : `Hasta ${u.maxDiscountPct}%`}</td>
+            <td className="px-4 py-3">{u.active ? <Badge tone="ok">Activo</Badge> : <Badge tone="gray">Bloqueado</Badge>}</td>
+            <td className="px-4 py-3 text-right">
+              <Button size="sm" variant="ghost" icon={<KeyRound className="size-4" />} onClick={() => setEditing({ ...u })}>
+                Editar
+              </Button>
+            </td>
+          </tr>
+        ))}
+      </Table>
+      {(editing || creating) && (
+        <UserModal
+          initial={editing}
+          onClose={() => {
+            setEditing(null)
+            setCreating(false)
+          }}
+          onSave={async (patch, pin) => {
+            if (editing) await api.updateUser(editing.id, { ...patch, ...(pin ? { pin } : {}) }, user!.id)
+            else await api.createUser({ name: patch.name ?? '', role: patch.role ?? 'seller', branch: patch.branch ?? 'armenia', maxDiscountPct: patch.maxDiscountPct ?? 5, pin }, user!.id)
+            toast.success(editing ? 'Usuario actualizado' : 'Usuario creado')
+            setEditing(null)
+            setCreating(false)
+            refresh()
+          }}
+        />
+      )}
+    </Card>
+  )
+}
+
+function UserModal({ initial, onClose, onSave }: { initial: User | null; onClose: () => void; onSave: (p: Partial<User>, pin?: string) => Promise<void> }) {
+  const [u, setU] = useState<Partial<User>>(initial ?? { name: '', role: 'seller', branch: 'armenia', maxDiscountPct: 5, active: true })
+  const [pin, setPin] = useState('')
+  const [saving, setSaving] = useState(false)
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={initial ? `Editar ${initial.name}` : 'Nuevo usuario'}
+      size="sm"
+      footer={
+        <Button
+          icon={<Save className="size-4" />}
+          loading={saving}
+          disabled={!u.name || (pin.length > 0 && pin.length < 4) || (!initial && pin.length < 4)}
+          onClick={async () => {
+            setSaving(true)
+            await onSave(u, pin || undefined)
+            setSaving(false)
+          }}
+        >
+          Guardar
+        </Button>
+      }
+    >
+      <div className="space-y-3">
+        <Input label="Nombre" value={u.name ?? ''} onChange={e => setU({ ...u, name: e.target.value })} />
+        <Select<'owner' | 'seller'>
+          label="Rol"
+          value={u.role ?? 'seller'}
+          onChange={role => setU({ ...u, role, branch: role === 'owner' ? null : (u.branch ?? 'armenia') })}
+          options={[
+            { value: 'seller', label: 'Vendedora', hint: 'Solo su sede; sin costos, compras ni auditoría' },
+            { value: 'owner', label: 'Dueña / administradora', hint: 'Todo el negocio' },
+          ]}
+        />
+        {u.role !== 'owner' && (
+          <>
+            <Select<BranchId>
+              label="Sede"
+              value={u.branch ?? 'armenia'}
+              onChange={branch => setU({ ...u, branch })}
+              options={staticData.branches.map(b => ({ value: b.id, label: b.name }))}
+            />
+            <Input label="Descuento máximo sin PIN (%)" inputMode="numeric" value={u.maxDiscountPct ?? 0} onChange={e => setU({ ...u, maxDiscountPct: Math.min(50, Number(e.target.value.replace(/\D/g, '')) || 0) })} />
+          </>
+        )}
+        <Input label={initial ? 'Nuevo PIN (déjalo vacío para no cambiarlo)' : 'PIN'} type="password" inputMode="numeric" maxLength={6} value={pin} onChange={e => setPin(e.target.value.replace(/\D/g, ''))} />
+        {initial && (
+          <label className="flex items-center gap-2 text-sm font-semibold">
+            <input type="checkbox" className="size-4 accent-lila-600" checked={u.active ?? true} onChange={e => setU({ ...u, active: e.target.checked })} />
+            Puede entrar al sistema (desmárcalo si la persona ya no trabaja aquí)
+          </label>
+        )}
+      </div>
+    </Modal>
+  )
+}
+
+function BranchesTab() {
+  const { user } = useCurrentUser()
+  const refresh = useRefresh()
+  return (
+    <div className="grid gap-4 md:grid-cols-2">
+      {staticData.branches.map(b => (
+        <BranchCard
+          key={b.id}
+          id={b.id}
+          onSave={async patch => {
+            await api.updateBranch(b.id, patch, user!.id)
+            toast.success(`Sede ${b.name} actualizada`)
+            refresh()
+          }}
+        />
+      ))}
+    </div>
+  )
+}
+
+function BranchCard({ id, onSave }: { id: BranchId; onSave: (p: { address: string; phone: string; cashBase: number }) => Promise<void> }) {
+  const b = staticData.branches.find(x => x.id === id)!
+  const [address, setAddress] = useState(b.address)
+  const [phone, setPhone] = useState(b.phone)
+  const [cashBase, setCashBase] = useState(b.cashBase)
+  const [saving, setSaving] = useState(false)
+  return (
+    <Card className="space-y-3 p-5">
+      <div className="font-extrabold">Sede {b.name}</div>
+      <Input label="Dirección" value={address} onChange={e => setAddress(e.target.value)} />
+      <Input label="Teléfono / WhatsApp" value={phone} onChange={e => setPhone(e.target.value.replace(/\D/g, ''))} />
+      <MoneyInput label="Base de caja al abrir" value={cashBase} onChange={setCashBase} hint={`Hoy: ${money(b.cashBase)}`} />
+      <Button
+        icon={<Save className="size-4" />}
+        loading={saving}
+        onClick={async () => {
+          setSaving(true)
+          await onSave({ address, phone, cashBase })
+          setSaving(false)
+        }}
+      >
+        Guardar
+      </Button>
+    </Card>
+  )
+}
+
+function InvoicingTab() {
+  const inv = staticData.invoicing
+  const used = 6400 - 6100 + 1010 - 960
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <Card className="space-y-3 p-5">
+        <div className="flex items-center justify-between">
+          <div className="font-extrabold">Conexión con la DIAN</div>
+          {inv.environment === 'habilitacion' ? <Badge tone="warn">Ambiente de pruebas (habilitación)</Badge> : <Badge tone="ok">Producción</Badge>}
+        </div>
+        <dl className="grid grid-cols-[180px_1fr] gap-y-2 text-sm">
+          <dt className="text-ink-soft">Proveedor tecnológico</dt>
+          <dd className="font-semibold">{inv.provider}</dd>
+          <dt className="text-ink-soft">Resolución de numeración</dt>
+          <dd className="font-semibold">{inv.resolution}</dd>
+          <dt className="text-ink-soft">Rango autorizado</dt>
+          <dd className="font-semibold tabular">
+            {inv.rangeFrom.toLocaleString('es-CO')} a {inv.rangeTo.toLocaleString('es-CO')}
+          </dd>
+          <dt className="text-ink-soft">Vigente hasta</dt>
+          <dd className="font-semibold">{dateOnly(inv.validUntil)}</dd>
+          <dt className="text-ink-soft">Prefijo tiquete POS</dt>
+          <dd className="font-semibold">{inv.posPrefix}</dd>
+          <dt className="text-ink-soft">Prefijo factura</dt>
+          <dd className="font-semibold">{inv.fePrefix}</dd>
+        </dl>
+        <div>
+          <div className="mb-1 flex justify-between text-xs font-bold text-ink-soft">
+            <span>Numeración usada</span>
+            <span>{Math.round((used / inv.rangeTo) * 1000) / 10}%</span>
+          </div>
+          <div className="h-2.5 rounded-full bg-muted">
+            <div className="h-full rounded-full bg-lila-500" style={{ width: `${Math.max(2, (used / inv.rangeTo) * 100)}%` }} />
+          </div>
+          <p className="mt-1 text-xs text-ink-soft">El sistema avisa por Telegram cuando quede menos del 10% del rango o falten 30 días para que venza la resolución.</p>
+        </div>
+      </Card>
+      <Card className="space-y-2 p-5 text-sm">
+        <div className="font-extrabold">Cómo queda conectado (sistema real)</div>
+        <ol className="list-decimal space-y-1.5 pl-5 text-ink-soft">
+          <li>La contadora asocia el proveedor tecnológico como software de facturación en el portal de la DIAN.</li>
+          <li>Se hace el set de pruebas en habilitación (aquí se ve en amarillo).</li>
+          <li>La contadora asigna la resolución de numeración al proveedor.</li>
+          <li>Se pasa a producción: cada venta sale con CUFE y QR válidos.</li>
+        </ol>
+        <p className="rounded-xl bg-lila-50 p-3 text-xs">
+          La conexión usa la API del proveedor: el sistema le envía la venta y el proveedor firma, valida con la DIAN y devuelve el documento. La resolución sigue siendo de Lila Store.
+        </p>
+      </Card>
+    </div>
+  )
+}

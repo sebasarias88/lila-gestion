@@ -13,6 +13,17 @@ pnpm dev
 
 Usuarios del demo: **Diana** (dueña, PIN `1234`), **Valentina** (vendedora Armenia) y **Camila** (vendedora Quimbaya).
 
+## Desplegar el demo en Cloudflare (link para la clienta)
+
+```bash
+pnpm wrangler login          # una sola vez
+pnpm run deploy              # build + wrangler deploy → https://lila-gestion-demo.<tu-cuenta>.workers.dev
+```
+
+- El **asistente de IA** (botón Ayuda) usa Cloudflare Workers AI: gratis hasta 10.000 neuronas al día (unos cientos de preguntas). Solo responde de verdad desplegado; en local (`pnpm dev`) responde un texto de prueba porque `.dev.vars` tiene `ASSISTANT_FAKE=on`.
+- **Telegram (opcional)**: crea el bot con @BotFather y guarda el token con `pnpm wrangler secret put TELEGRAM_BOT_TOKEN`. Luego en el demo: Configuración → Notificaciones → Buscar chats → Conectar.
+- El manual que usa el asistente está en `worker/assistant/manual.ts`. Si cambia una pantalla o un botón, hay que actualizarlo.
+
 ## Stack
 
 - React 19 + Vite + TypeScript
@@ -24,7 +35,11 @@ Usuarios del demo: **Diana** (dueña, PIN `1234`), **Valentina** (vendedora Arme
 ## Estructura
 
 ```
+worker/               API en Cloudflare Workers (asistente IA y Telegram)
+  assistant/manual.ts Manual del sistema por rol: la única fuente del asistente
 src/
+  features/assistant  Chat de ayuda
+  features/notifications  Alertas: vista previa tipo Telegram y envío real
   lib/
     types.ts          Modelo de datos (productos, ventas, traslados, cartera…)
     mock/seed.ts      Datos de prueba

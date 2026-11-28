@@ -1,11 +1,12 @@
-import { useNavigate, useParams } from '@tanstack/react-router'
+import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import toast from 'react-hot-toast'
 import { ExternalLink, FileText, MessageCircle, Printer, ShoppingCart } from 'lucide-react'
 import { useCustomers, useQuote, useQuotes } from '@/lib/queries'
-import { useCart } from '@/lib/session'
+import { useCart, useSession } from '@/lib/session'
 import { dateOnly, daysFromNow, money, priceListName, taxOf } from '@/lib/format'
 import type { Quote } from '@/lib/types'
 import { Badge, Button, Card, Empty, PageHeader, Skeleton, SkeletonRows } from '@/components/ui'
+import { openExternal, printPage } from '@/lib/external'
 
 const publicUrl = (q: Quote) => `${window.location.href.split('#')[0]}#/c/${q.id}`
 
@@ -24,7 +25,7 @@ export function QuotesPage() {
   const sendWhatsApp = (q: Quote) => {
     const phone = customers.data?.find(c => c.id === q.customerId)?.phone ?? ''
     const text = `Hola ${q.customerName} 💜 Te comparto la cotización ${q.number} de Lila Store por ${money(q.total)}, válida hasta el ${dateOnly(q.validUntil)}. Puedes verla y descargarla aquí: ${publicUrl(q)}`
-    window.open(`https://wa.me/${phone ? '57' + phone : ''}?text=${encodeURIComponent(text)}`, '_blank')
+    openExternal(`https://wa.me/${phone ? '57' + phone : ''}?text=${encodeURIComponent(text)}`)
   }
 
   return (
@@ -60,7 +61,7 @@ export function QuotesPage() {
                     {status === 'convertida' && <Badge tone="ok">Convertida en venta</Badge>}
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <Button size="sm" variant="secondary" icon={<ExternalLink className="size-4" />} onClick={() => window.open(publicUrl(q), '_blank')}>
+                    <Button size="sm" variant="secondary" icon={<ExternalLink className="size-4" />} onClick={() => navigate({ to: '/c/$quoteId', params: { quoteId: q.id } })}>
                       Ver / PDF
                     </Button>
                     <Button size="sm" variant="secondary" icon={<MessageCircle className="size-4" />} onClick={() => sendWhatsApp(q)}>
@@ -84,6 +85,7 @@ export function QuotesPage() {
 export function PublicQuotePage() {
   const { quoteId } = useParams({ strict: false }) as { quoteId: string }
   const quote = useQuote(quoteId)
+  const loggedIn = useSession(s => !!s.userId)
   if (quote.isLoading)
     return (
       <div className="mx-auto max-w-2xl space-y-3 p-6">
@@ -96,6 +98,13 @@ export function PublicQuotePage() {
   const tax = q.lines.reduce((a, l) => a + taxOf(l.unitPrice * l.qty, l.taxRate), 0)
   return (
     <div className="min-h-full bg-gradient-to-b from-lila-100 to-bg px-4 py-8 print:bg-white">
+      {loggedIn && (
+        <div className="mx-auto mb-3 max-w-2xl print:hidden">
+          <Link to="/cotizaciones" className="text-sm font-bold text-lila-700 hover:underline">
+            ← Volver al sistema (el cliente no ve este enlace)
+          </Link>
+        </div>
+      )}
       <div className="print-quote mx-auto max-w-2xl rounded-3xl bg-white p-6 shadow-xl shadow-lila-600/10 sm:p-10">
         <div className="flex items-start justify-between gap-4">
           <div>
@@ -149,10 +158,10 @@ export function PublicQuotePage() {
         </div>
         <p className="mt-6 text-xs text-ink-soft">Pagos con Addi, Sistecrédito o tarjeta de crédito en compras al por mayor tienen un recargo según el medio de pago.</p>
         <div className="mt-6 flex flex-wrap gap-2 print:hidden">
-          <Button icon={<Printer className="size-4" />} onClick={() => window.print()}>
+          <Button icon={<Printer className="size-4" />} onClick={() => printPage()}>
             Descargar PDF
           </Button>
-          <Button variant="secondary" icon={<MessageCircle className="size-4" />} onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(`Hola Lila Store, quiero confirmar la cotización ${q.number}`)}`, '_blank')}>
+          <Button variant="secondary" icon={<MessageCircle className="size-4" />} onClick={() => openExternal(`https://wa.me/?text=${encodeURIComponent(`Hola Lila Store, quiero confirmar la cotización ${q.number}`)}`)}>
             Confirmar por WhatsApp
           </Button>
         </div>
