@@ -79,11 +79,35 @@ export function ReportsPage() {
     downloadCsv(
       `ventas-${period}.csv`,
       ['Fecha', 'Documento', 'Tipo', 'Sede', 'Cliente', 'Base sin IVA', 'IVA', 'Recargo', 'Total', 'CUFE', 'Estado'],
-      r.ss.map(s => [dateOnly(s.createdAt), s.number, docTypeName[s.docType], branchName[s.branch], s.customerId ? customerName(s.customerId) : 'Consumidor final', Math.round(s.subtotal - s.tax), Math.round(s.tax), s.surchargeTotal, s.total, s.cufe ?? (s.docType === 'interna' ? 'no aplica' : 'pendiente'), s.status]),
+      r.ss.map(s => [
+        dateOnly(s.createdAt),
+        s.number,
+        docTypeName[s.docType],
+        branchName[s.branch],
+        s.customerId ? customerName(s.customerId) : 'Consumidor final',
+        Math.round(s.subtotal - s.tax),
+        Math.round(s.tax),
+        s.surchargeTotal,
+        s.total,
+        s.cufe ?? (s.docType === 'interna' ? 'no aplica' : 'pendiente'),
+        s.status,
+      ]),
     )
   const exportTax = () => {
     const rows: (string | number)[][] = []
-    r.ss.forEach(s => s.lines.forEach(l => rows.push([dateOnly(s.createdAt), s.number, l.name, l.qty, l.taxRate, Math.round(l.unitPrice * l.qty - taxOf(l.unitPrice * l.qty, l.taxRate)), Math.round(taxOf(l.unitPrice * l.qty, l.taxRate))])))
+    r.ss.forEach(s =>
+      s.lines.forEach(l =>
+        rows.push([
+          dateOnly(s.createdAt),
+          s.number,
+          l.name,
+          l.qty,
+          l.taxRate,
+          Math.round(l.unitPrice * l.qty - taxOf(l.unitPrice * l.qty, l.taxRate)),
+          Math.round(taxOf(l.unitPrice * l.qty, l.taxRate)),
+        ]),
+      ),
+    )
     downloadCsv(`iva-ventas-${period}.csv`, ['Fecha', 'Documento', 'Producto', 'Cantidad', 'Tarifa IVA %', 'Base', 'IVA'], rows)
   }
   const exportExpenses = () =>
@@ -110,7 +134,7 @@ export function ReportsPage() {
           />
         }
       />
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="stat-grid grid grid-cols-2 gap-2 sm:gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Ventas netas" value={money(r.net)} hint={`Brutas ${money(r.gross)} − devoluciones ${money(r.returns)}`} />
         <Stat label="Costo de lo vendido" value={money(r.cost)} hint="Al costo promedio" />
         <Stat label="Gastos" value={money(r.exp)} hint="Sin IVA" />

@@ -18,16 +18,35 @@ async function readCsv(file: File): Promise<FileInfo> {
   const text = await file.text()
   const lines = text.split(/\r?\n/).filter(l => l.trim())
   const sep = (lines[0]?.match(/;/g)?.length ?? 0) > (lines[0]?.match(/,/g)?.length ?? 0) ? ';' : ','
-  return { name: file.name, rows: Math.max(0, lines.length - 1), columns: (lines[0] ?? '').split(sep).map(c => c.replace(/"/g, '').trim()).slice(0, 12) }
+  return {
+    name: file.name,
+    rows: Math.max(0, lines.length - 1),
+    columns: (lines[0] ?? '')
+      .split(sep)
+      .map(c => c.replace(/"/g, '').trim())
+      .slice(0, 12),
+  }
 }
 
 const checks = [
   { tone: 'ok' as const, title: 'Variantes agrupadas', text: 'Alegra guarda cada tono o aroma como un ítem aparte ("ACEITE EOS / PINK CHAMPAGNE"). Se agrupan en un solo producto con sus variantes.' },
   { tone: 'ok' as const, title: 'Precios con IVA', text: 'Alegra guarda los precios sin IVA (ej. $35.294). Se convierten al precio final que ve el cliente ($42.000).' },
-  { tone: 'warn' as const, title: 'Productos con impuesto "Ninguno"', text: 'Algunos productos no tienen IVA configurado (ej. Aceite EOS). Quedan con 19% por defecto y la lista va a la contadora para confirmar.' },
-  { tone: 'ok' as const, title: 'Códigos de barras', text: 'En Alegra están en Campos adicionales → "Código de barras" (no en Referencia). Se importan desde ese campo. Los productos que no tengan se pueden escanear después o se les genera etiqueta.' },
+  {
+    tone: 'warn' as const,
+    title: 'Productos con impuesto "Ninguno"',
+    text: 'Algunos productos no tienen IVA configurado (ej. Aceite EOS). Quedan con 19% por defecto y la lista va a la contadora para confirmar.',
+  },
+  {
+    tone: 'ok' as const,
+    title: 'Códigos de barras',
+    text: 'En Alegra están en Campos adicionales → "Código de barras" (no en Referencia). Se importan desde ese campo. Los productos que no tengan se pueden escanear después o se les genera etiqueta.',
+  },
   { tone: 'warn' as const, title: 'Bodega ARMENIA 2', text: 'La sede cerró. Sus existencias se suman a Armenia (confírmalo con Diana).' },
-  { tone: 'ok' as const, title: 'Fiados y cuentas por pagar', text: `${SAMPLE.receivables.docs} fiados por $1.903.185 y ${SAMPLE.payables.docs} cuentas por pagar a proveedores por $17.131.120 entran con su saldo.` },
+  {
+    tone: 'ok' as const,
+    title: 'Fiados y cuentas por pagar',
+    text: `${SAMPLE.receivables.docs} fiados por $1.903.185 y ${SAMPLE.payables.docs} cuentas por pagar a proveedores por $17.131.120 entran con su saldo.`,
+  },
 ]
 
 export function ImportAlegraPage() {
@@ -53,11 +72,11 @@ export function ImportAlegraPage() {
   return (
     <>
       <PageHeader title="Traer los datos de Alegra" subtitle="Productos, precios, existencias por sede, clientes y saldos pendientes. Para que Diana no empiece de cero el día que apague Alegra." />
-      <div className="grid gap-4 lg:grid-cols-[1fr_380px]">
-        <Card className="p-5">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_380px]">
+        <Card className="p-4 sm:p-5">
           {step === 'upload' && (
             <div className="space-y-4">
-              <div className="rounded-2xl border-2 border-dashed border-lila-200 p-8 text-center">
+              <div className="rounded-2xl border-2 border-dashed border-lila-200 p-4 text-center sm:p-8">
                 <FileUp className="mx-auto mb-2 size-8 text-lila-500" />
                 <div className="font-bold">Sube los archivos exportados de Alegra</div>
                 <p className="mx-auto mt-1 max-w-md text-sm text-ink-soft">Ítems de venta, Contactos y Cuentas por cobrar. En Alegra se exportan a Excel; guárdalos como CSV.</p>
@@ -130,7 +149,7 @@ export function ImportAlegraPage() {
             </div>
           )}
         </Card>
-        <Card className="space-y-3 p-5 text-sm">
+        <Card className="space-y-3 p-4 text-sm sm:p-5">
           <div className="font-extrabold">Lo que hay hoy en Alegra</div>
           <div className="flex justify-between">
             <span>Productos activos</span>

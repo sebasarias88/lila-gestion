@@ -144,7 +144,11 @@ function NewTransfer({ from, onClose }: { from: BranchId; onClose: () => void })
       {matches.length > 0 && (
         <div className="mt-2 rounded-xl border border-line">
           {matches.map(({ p, v }) => (
-            <button key={v.id} onClick={() => addLine(v.id, variantLabel(p, v.name), v.stock[from])} className="flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-lila-50 cursor-pointer">
+            <button
+              key={v.id}
+              onClick={() => addLine(v.id, variantLabel(p, v.name), v.stock[from])}
+              className="flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-lila-50 cursor-pointer"
+            >
               <span className="font-semibold">{variantLabel(p, v.name)}</span>
               <span className="text-xs text-ink-soft">{v.stock[from]} disponibles</span>
             </button>
@@ -201,14 +205,18 @@ function ReceiveTransfer({ transfer, onClose }: { transfer: Transfer; onClose: (
         </Button>
       }
     >
-      <p className="mb-4 rounded-xl bg-lila-50 p-3 text-sm text-ink-soft">
-        Cuenta lo que llegó y escribe la cantidad. No mostramos cuánto se envió para que el conteo sea real.
-      </p>
+      <p className="mb-4 rounded-xl bg-lila-50 p-3 text-sm text-ink-soft">Cuenta lo que llegó y escribe la cantidad. No mostramos cuánto se envió para que el conteo sea real.</p>
       <div className="space-y-2">
         {transfer.lines.map(l => (
           <div key={l.variantId} className="flex items-center gap-3 rounded-xl border border-line px-3 py-2">
             <div className="flex-1 text-sm font-bold">{l.name}</div>
-            <Input inputMode="numeric" placeholder="0" value={count[l.variantId] ?? ''} onChange={e => setCount(c => ({ ...c, [l.variantId]: Number(e.target.value.replace(/\D/g, '')) || 0 }))} className="w-24 text-center font-bold" />
+            <Input
+              inputMode="numeric"
+              placeholder="0"
+              value={count[l.variantId] ?? ''}
+              onChange={e => setCount(c => ({ ...c, [l.variantId]: Number(e.target.value.replace(/\D/g, '')) || 0 }))}
+              className="w-24 text-center font-bold"
+            />
           </div>
         ))}
       </div>

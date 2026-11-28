@@ -114,7 +114,7 @@ export function PurchasesPage() {
           </>
         }
       />
-      <div className="mb-4 grid gap-3 sm:grid-cols-3">
+      <div className="mb-4 stat-grid grid grid-cols-2 gap-2 sm:gap-3 sm:grid-cols-3">
         <Stat label="Compras registradas" value={purchases.data?.length ?? '—'} />
         <Stat label="IVA descontable" value={money(monthTax)} hint="Resta del IVA que se paga en la declaración" tone="ok" />
         <Stat label="Por pagar a proveedores" value={money(17131120)} hint="Saldo importado de Alegra" />

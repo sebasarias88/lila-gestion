@@ -123,7 +123,9 @@ export function CashPage() {
               <div className="font-extrabold">Recaudos de crédito recibidos</div>
               <span className="font-bold tabular">{money(summary.data.collectionsTotal)}</span>
             </div>
-            <p className="mb-3 text-xs text-ink-soft">Cuotas que la gente viene a pagar de su crédito. No es una venta (nunca queda doble): es plata que se le entrega a la entidad y se cruza con su reporte.</p>
+            <p className="mb-3 text-xs text-ink-soft">
+              Cuotas que la gente viene a pagar de su crédito. No es una venta (nunca queda doble): es plata que se le entrega a la entidad y se cruza con su reporte.
+            </p>
             <ul className="space-y-2 text-sm">
               {summary.data.collections.map(c => (
                 <li key={c.id} className="flex items-center justify-between gap-2">
@@ -169,7 +171,15 @@ export function CashPage() {
                 <td className="px-4 py-3 text-ink-soft">{dateTime(s.closedAt!)}</td>
                 <td className="px-4 py-3 text-right tabular">{money(s.countedCash ?? 0)}</td>
                 <td className="px-4 py-3 text-right tabular">{isOwner ? money(s.expectedCash ?? 0) : ''}</td>
-                <td className="px-4 py-3 text-right">{s.difference === 0 ? <Badge tone="ok">Cuadrada</Badge> : <Badge tone="bad">{(s.difference ?? 0) > 0 ? 'Sobran' : 'Faltan'} {money(Math.abs(s.difference ?? 0))}</Badge>}</td>
+                <td className="px-4 py-3 text-right">
+                  {s.difference === 0 ? (
+                    <Badge tone="ok">Cuadrada</Badge>
+                  ) : (
+                    <Badge tone="bad">
+                      {(s.difference ?? 0) > 0 ? 'Sobran' : 'Faltan'} {money(Math.abs(s.difference ?? 0))}
+                    </Badge>
+                  )}
+                </td>
               </tr>
             ))}
           </Table>

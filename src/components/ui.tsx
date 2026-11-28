@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
 import { Check, ChevronDown, Loader2, X } from 'lucide-react'
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
@@ -41,7 +41,7 @@ export function Button({
 }
 
 export function Card({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={cx('rounded-2xl border border-line bg-surface', className)}>{children}</div>
+  return <div className={cx('min-w-0 rounded-2xl border border-line bg-surface', className)}>{children}</div>
 }
 
 export function Skeleton({ className }: { className?: string }) {
@@ -73,11 +73,11 @@ export function Badge({ tone = 'gray', children, className }: { tone?: Tone; chi
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: ReactNode }) {
   return (
     <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-      <div>
-        <h1 className="text-2xl font-extrabold tracking-tight">{title}</h1>
+      <div className="min-w-0 max-w-full">
+        <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">{title}</h1>
         {subtitle && <p className="mt-0.5 text-sm text-ink-soft">{subtitle}</p>}
       </div>
-      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+      {actions && <div className="flex max-w-full min-w-0 flex-wrap gap-2">{actions}</div>}
     </div>
   )
 }
@@ -86,13 +86,7 @@ export function Input({ label, hint, className, ...rest }: InputHTMLAttributes<H
   return (
     <label className="block">
       {label && <span className="mb-1 block text-xs font-bold text-ink-soft">{label}</span>}
-      <input
-        {...rest}
-        className={cx(
-          'h-10 w-full rounded-xl border border-line bg-white px-3 text-sm outline-none transition focus:border-lila-400 focus:ring-4 focus:ring-lila-100',
-          className,
-        )}
-      />
+      <input {...rest} className={cx('h-10 w-full rounded-xl border border-line bg-white px-3 text-sm outline-none transition focus:border-lila-400 focus:ring-4 focus:ring-lila-100', className)} />
       {hint && <span className="mt-1 block text-xs text-ink-soft">{hint}</span>}
     </label>
   )
@@ -178,15 +172,31 @@ export function Select<T extends string>({
   )
 }
 
-export function Segmented<T extends string>({ value, options, onChange }: { value: T; options: Option<T>[]; onChange: (v: T) => void }) {
+export function Segmented<T extends string>({
+  value,
+  options,
+  onChange,
+  size = 'md',
+  className,
+}: {
+  value: T
+  options: Option<T>[]
+  onChange: (v: T) => void
+  size?: 'sm' | 'md'
+  className?: string
+}) {
   return (
-    <div className="inline-flex rounded-xl bg-muted p-1">
+    <div className={cx('no-scrollbar inline-flex max-w-full overflow-x-auto rounded-xl bg-muted p-1', className)}>
       {options.map(o => (
         <button
           key={o.value}
           type="button"
           onClick={() => onChange(o.value)}
-          className={cx('rounded-lg px-3 py-1.5 text-sm font-bold transition cursor-pointer', o.value === value ? 'bg-white text-lila-700 shadow-sm' : 'text-ink-soft hover:text-ink')}
+          className={cx(
+            'shrink-0 whitespace-nowrap rounded-lg font-bold transition cursor-pointer',
+            size === 'sm' ? 'px-2.5 py-1 text-xs sm:px-3 sm:py-1.5 sm:text-sm' : 'px-3 py-1.5 text-sm',
+            o.value === value ? 'bg-white text-lila-700 shadow-sm' : 'text-ink-soft hover:text-ink',
+          )}
         >
           {o.label}
         </button>
@@ -195,7 +205,21 @@ export function Segmented<T extends string>({ value, options, onChange }: { valu
   )
 }
 
-export function Modal({ open, onClose, title, children, footer, size = 'md' }: { open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode; size?: 'sm' | 'md' | 'lg' | 'xl' }) {
+export function Modal({
+  open,
+  onClose,
+  title,
+  children,
+  footer,
+  size = 'md',
+}: {
+  open: boolean
+  onClose: () => void
+  title: string
+  children: ReactNode
+  footer?: ReactNode
+  size?: 'sm' | 'md' | 'lg' | 'xl'
+}) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     if (open) document.addEventListener('keydown', onKey)
@@ -221,9 +245,9 @@ export function Modal({ open, onClose, title, children, footer, size = 'md' }: {
 
 export function Stat({ label, value, hint, tone }: { label: string; value: ReactNode; hint?: ReactNode; tone?: 'ok' | 'bad' | 'warn' }) {
   return (
-    <Card className="p-4">
-      <div className="text-xs font-bold uppercase tracking-wide text-ink-soft">{label}</div>
-      <div className={cx('mt-1 text-2xl font-extrabold tabular', tone === 'ok' && 'text-ok', tone === 'bad' && 'text-bad', tone === 'warn' && 'text-warn')}>{value}</div>
+    <Card className="min-w-0 p-3 sm:p-4">
+      <div className="text-[11px] font-bold uppercase tracking-wide text-ink-soft sm:text-xs">{label}</div>
+      <div className={cx('mt-1 text-xl font-extrabold tabular break-words sm:text-2xl', tone === 'ok' && 'text-ok', tone === 'bad' && 'text-bad', tone === 'warn' && 'text-warn')}>{value}</div>
       {hint && <div className="mt-0.5 text-xs text-ink-soft">{hint}</div>}
     </Card>
   )
@@ -239,10 +263,32 @@ export function Empty({ icon, title, text }: { icon: ReactNode; title: string; t
   )
 }
 
-export function Table({ head, children }: { head: ReactNode[]; children: ReactNode }) {
+/**
+ * Data table. On phones it turns into a list of cards by default (each cell shows its column name);
+ * use mobile="scroll" for tables that read better scrolling sideways.
+ */
+export function Table({ head, children, mobile = 'cards' }: { head: ReactNode[]; children: ReactNode; mobile?: 'cards' | 'scroll' }) {
+  const ref = useRef<HTMLTableElement>(null)
+  // Label every cell with its column name (for the phone layout) and keep short values
+  // (dates, amounts, codes) on one line so they never break into a tall column.
+  useLayoutEffect(() => {
+    const table = ref.current
+    if (!table) return
+    const labels = [...table.querySelectorAll('thead th')].map(th => th.textContent?.trim() ?? '')
+    table.querySelectorAll('tbody tr').forEach(tr => {
+      let col = 0
+      for (const td of tr.children) {
+        const label = labels[col] ?? ''
+        if (td.getAttribute('data-label') !== label) td.setAttribute('data-label', label)
+        const short = (td.textContent ?? '').trim().length <= 26
+        td.classList.toggle('cell-short', short)
+        col += (td as HTMLTableCellElement).colSpan || 1
+      }
+    })
+  })
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm">
+    <div className={cx('data-table overflow-x-auto', mobile === 'cards' && 'cards')}>
+      <table ref={ref} className="w-full text-sm">
         <thead>
           <tr className="border-b border-line text-left text-xs uppercase tracking-wide text-ink-soft">
             {head.map((h, i) => (
@@ -261,7 +307,21 @@ export function Table({ head, children }: { head: ReactNode[]; children: ReactNo
 export { cx }
 
 /** Side panel that slides from the right (full screen on phones). */
-export function Sheet({ open, onClose, title, description, children, footer }: { open: boolean; onClose: () => void; title: ReactNode; description?: string; children: ReactNode; footer?: ReactNode }) {
+export function Sheet({
+  open,
+  onClose,
+  title,
+  description,
+  children,
+  footer,
+}: {
+  open: boolean
+  onClose: () => void
+  title: ReactNode
+  description?: string
+  children: ReactNode
+  footer?: ReactNode
+}) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     if (open) document.addEventListener('keydown', onKey)

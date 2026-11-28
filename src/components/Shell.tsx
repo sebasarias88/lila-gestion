@@ -122,7 +122,10 @@ export function Shell({ children }: { children: ReactNode }) {
                     key={n.to}
                     to={n.to}
                     onClick={() => setOpen(false)}
-                    className={cx('flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-bold transition', active ? 'bg-lila-600 text-white shadow-sm' : 'text-ink-soft hover:bg-lila-50 hover:text-ink')}
+                    className={cx(
+                      'flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-bold transition',
+                      active ? 'bg-lila-600 text-white shadow-sm' : 'text-ink-soft hover:bg-lila-50 hover:text-ink',
+                    )}
                   >
                     {n.icon}
                     {n.label}
@@ -147,8 +150,8 @@ export function Shell({ children }: { children: ReactNode }) {
       <aside className="hidden w-64 shrink-0 border-r border-line bg-white lg:block">{sidebar}</aside>
       {open && (
         <div className="fixed inset-0 z-40 bg-ink/40 lg:hidden" onClick={() => setOpen(false)}>
-          <aside className="h-full w-72 bg-white" onClick={e => e.stopPropagation()}>
-            <button className="absolute top-4 left-64 rounded-lg bg-white p-1" onClick={() => setOpen(false)} aria-label="Cerrar menú">
+          <aside className="relative h-full w-72 max-w-[85vw] overflow-y-auto bg-white" onClick={e => e.stopPropagation()}>
+            <button className="absolute top-4 right-3 rounded-lg bg-white p-1" onClick={() => setOpen(false)} aria-label="Cerrar menú">
               <X className="size-5" />
             </button>
             {sidebar}
@@ -156,12 +159,14 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
       )}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center gap-3 border-b border-line bg-white/80 px-4 py-2.5 backdrop-blur">
-          <button className="rounded-lg p-2 hover:bg-muted lg:hidden" onClick={() => setOpen(true)} aria-label="Abrir menú">
+        <header className="flex items-center gap-1.5 border-b border-line bg-white/80 px-2 py-2 backdrop-blur sm:gap-3 sm:px-4 sm:py-2.5">
+          <button className="shrink-0 rounded-lg p-2 hover:bg-muted lg:hidden" onClick={() => setOpen(true)} aria-label="Abrir menú">
             <Menu className="size-5" />
           </button>
           {isOwner ? (
             <Segmented<BranchId>
+              size="sm"
+              className="shrink-0"
               value={branch}
               onChange={setOwnerBranch}
               options={[
@@ -170,25 +175,33 @@ export function Shell({ children }: { children: ReactNode }) {
               ]}
             />
           ) : (
-            <span className="rounded-xl bg-muted px-3 py-1.5 text-sm font-bold">Sede {branchName[branch]}</span>
+            <span className="truncate rounded-xl bg-muted px-2.5 py-1.5 text-xs font-bold sm:px-3 sm:text-sm">Sede {branchName[branch]}</span>
           )}
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
             <button
               onClick={() => setSimulatedOffline(online)}
               title="Simula que se cae el internet para ver cómo sigue vendiendo"
-              className={cx('flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer', online ? 'bg-ok-soft text-ok' : 'bg-warn-soft text-warn animate-pulse')}
+              className={cx(
+                'flex items-center gap-1.5 rounded-xl px-2 py-1.5 text-xs font-bold transition cursor-pointer max-[359px]:hidden sm:px-3',
+                online ? 'bg-ok-soft text-ok' : 'bg-warn-soft text-warn animate-pulse',
+              )}
             >
               {online ? <Wifi className="size-4" /> : <WifiOff className="size-4" />}
               <span className="hidden sm:inline">{online ? 'En línea' : 'Sin internet (simulado)'}</span>
             </button>
-            <button onClick={() => setHelp(true)} className="flex items-center gap-1.5 rounded-xl bg-lila-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-lila-700 cursor-pointer">
+            <button
+              onClick={() => setHelp(true)}
+              className="flex items-center gap-1.5 rounded-xl bg-lila-600 px-2 py-1.5 text-xs sm:px-3 font-bold text-white shadow-sm hover:bg-lila-700 cursor-pointer"
+            >
               <CircleHelp className="size-4" />
               <span className="hidden sm:inline">Ayuda</span>
             </button>
             {isOwner && (
-              <button onClick={() => setBell(true)} className="relative rounded-xl p-2 text-ink-soft hover:bg-muted cursor-pointer" title="Alertas que te llegan por Telegram">
+              <button onClick={() => setBell(true)} className="relative rounded-xl p-1.5 text-ink-soft hover:bg-muted cursor-pointer sm:p-2" title="Alertas que te llegan por Telegram">
                 <Bell className="size-5" />
-                {unread > 0 && <span className="absolute -top-0.5 -right-0.5 grid min-w-5 place-items-center rounded-full bg-bad px-1 text-[11px] font-black text-white">{unread > 9 ? '9+' : unread}</span>}
+                {unread > 0 && (
+                  <span className="absolute -top-0.5 -right-0.5 grid min-w-5 place-items-center rounded-full bg-bad px-1 text-[11px] font-black text-white">{unread > 9 ? '9+' : unread}</span>
+                )}
               </button>
             )}
             <div className="hidden text-right sm:block">
@@ -200,12 +213,14 @@ export function Shell({ children }: { children: ReactNode }) {
                 logout()
                 navigate({ to: '/login' })
               }}
-              className="rounded-lg p-2 text-ink-soft hover:bg-muted cursor-pointer" title="Cambiar de usuario">
+              className="rounded-lg p-1.5 text-ink-soft hover:bg-muted cursor-pointer sm:p-2"
+              title="Cambiar de usuario"
+            >
               <LogOut className="size-5" />
             </button>
           </div>
         </header>
-        <main className="min-h-0 flex-1 overflow-auto p-4 sm:p-6">{children}</main>
+        <main className="min-h-0 min-w-0 flex-1 overflow-auto p-3 sm:p-6">{children}</main>
         <HelpChat open={help} onClose={() => setHelp(false)} />
         {isOwner && <TelegramPanel open={bell} onClose={() => setBell(false)} />}
       </div>

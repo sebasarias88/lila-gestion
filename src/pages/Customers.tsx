@@ -29,7 +29,9 @@ export function CustomersPage() {
     return map
   }, [movements.data])
 
-  const rows = (customers.data ?? []).filter(c => `${c.name} ${c.docNumber}`.toLowerCase().includes(q.toLowerCase())).sort((a, b) => (balances.get(b.id)?.balance ?? 0) - (balances.get(a.id)?.balance ?? 0))
+  const rows = (customers.data ?? [])
+    .filter(c => `${c.name} ${c.docNumber}`.toLowerCase().includes(q.toLowerCase()))
+    .sort((a, b) => (balances.get(b.id)?.balance ?? 0) - (balances.get(a.id)?.balance ?? 0))
   const totalDebt = [...balances.values()].reduce((a, b) => a + Math.max(0, b.balance), 0)
   const debtors = [...balances.values()].filter(b => b.balance > 0).length
 
@@ -49,7 +51,7 @@ export function CustomersPage() {
           </Button>
         }
       />
-      <div className="mb-4 grid gap-3 sm:grid-cols-3">
+      <div className="mb-4 stat-grid grid grid-cols-2 gap-2 sm:gap-3 sm:grid-cols-3">
         <Stat label="Total fiado por cobrar" value={money(totalDebt)} tone={totalDebt ? 'warn' : undefined} />
         <Stat label="Clientes con saldo" value={debtors} />
         <Stat label="Recordatorios automáticos" value={(customers.data ?? []).filter(c => c.reminderEveryDays > 0).length} hint="Se envían por WhatsApp según la frecuencia de cada cliente" />
@@ -146,7 +148,9 @@ function PaymentModal({ customer, balance, onClose }: { customer: Customer; bala
           label="¿Cómo pagó?"
           value={methodId}
           onChange={setMethodId}
-          options={staticData.paymentMethods.filter(m => m.kind === 'inmediato').map(m => ({ value: m.id, label: m.name, hint: m.accountId ? `Entra a ${staticData.accounts.find(a => a.id === m.accountId)?.name}` : 'Entra a la caja de la sede' }))}
+          options={staticData.paymentMethods
+            .filter(m => m.kind === 'inmediato')
+            .map(m => ({ value: m.id, label: m.name, hint: m.accountId ? `Entra a ${staticData.accounts.find(a => a.id === m.accountId)?.name}` : 'Entra a la caja de la sede' }))}
         />
       </div>
     </Modal>
@@ -164,7 +168,17 @@ function StatementModal({ customer, movements, onClose }: { customer: Customer; 
     })
     .reverse()
   return (
-    <Modal open onClose={onClose} title={`Estado de cuenta · ${customer.name}`} size="lg" footer={<Button icon={<BellRing className="size-4" />} onClick={() => toast('En el sistema real se envía como PDF por WhatsApp o correo.', { icon: '📄' })}>Enviar PDF al cliente</Button>}>
+    <Modal
+      open
+      onClose={onClose}
+      title={`Estado de cuenta · ${customer.name}`}
+      size="lg"
+      footer={
+        <Button icon={<BellRing className="size-4" />} onClick={() => toast('En el sistema real se envía como PDF por WhatsApp o correo.', { icon: '📄' })}>
+          Enviar PDF al cliente
+        </Button>
+      }
+    >
       {rows.length === 0 ? (
         <p className="text-sm text-ink-soft">Este cliente no tiene fiados.</p>
       ) : (

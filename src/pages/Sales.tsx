@@ -68,7 +68,9 @@ export function SalesPage() {
               <tr key={s.id} className="hover:bg-lila-50/50">
                 <td className="px-4 py-3">
                   <div className="font-bold">{s.number}</div>
-                  <div className="text-xs text-ink-soft">{s.docType === 'pos' ? 'Tiquete POS' : s.docType === 'interna' ? 'Sin doc. electrónico' : 'Factura'} · {s.priceList === 'detal' ? 'Detal' : 'Distribuidor'}</div>
+                  <div className="text-xs text-ink-soft">
+                    {s.docType === 'pos' ? 'Tiquete POS' : s.docType === 'interna' ? 'Sin doc. electrónico' : 'Factura'} · {s.priceList === 'detal' ? 'Detal' : 'Distribuidor'}
+                  </div>
                 </td>
                 <td className="px-4 py-3 whitespace-nowrap text-ink-soft">{dateTime(s.createdAt)}</td>
                 <td className="px-4 py-3">{customers.data?.find(c => c.id === s.customerId)?.name ?? <span className="text-ink-soft">Consumidor final</span>}</td>
@@ -131,7 +133,11 @@ export function SalesPage() {
 /** One button for the whole process: credit note, stock back, cash reversed, audit entry. */
 function ReturnFlow({ sale, onClose }: { sale: Sale; onClose: () => void }) {
   const { user } = useCurrentUser()
-  const alreadyReturned = (variantId: string) => sale.creditNotes.flatMap(c => c.lines).filter(l => l.variantId === variantId).reduce((a, l) => a + l.qty, 0)
+  const alreadyReturned = (variantId: string) =>
+    sale.creditNotes
+      .flatMap(c => c.lines)
+      .filter(l => l.variantId === variantId)
+      .reduce((a, l) => a + l.qty, 0)
   const [qty, setQty] = useState<Record<string, number>>(() => Object.fromEntries(sale.lines.map(l => [l.variantId, l.qty - alreadyReturned(l.variantId)])))
   const [reason, setReason] = useState('')
   const [pin, setPin] = useState(false)
@@ -157,7 +163,8 @@ function ReturnFlow({ sale, onClose }: { sale: Sale; onClose: () => void }) {
         }
       >
         <p className="mb-4 text-sm text-ink-soft">
-          Una factura electrónica no se puede borrar: se emite una nota crédito a la DIAN. El sistema la hace por ti, devuelve los productos al inventario y reversa la caja. Elige cuánto se devuelve de cada producto (todo = anulación total).
+          Una factura electrónica no se puede borrar: se emite una nota crédito a la DIAN. El sistema la hace por ti, devuelve los productos al inventario y reversa la caja. Elige cuánto se devuelve
+          de cada producto (todo = anulación total).
         </p>
         <div className="space-y-2">
           {sale.lines.map(l => {

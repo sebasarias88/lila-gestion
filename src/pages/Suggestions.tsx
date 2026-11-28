@@ -94,7 +94,9 @@ export function SuggestionsPage() {
                     <td className="px-4 py-2 font-semibold">{variantLabel(r.p, r.v.name)}</td>
                     <td className="px-4 py-2 text-center tabular">{r.perDay.toFixed(1)}</td>
                     <td className="px-4 py-2 text-center tabular">{r.stock}</td>
-                    <td className="px-4 py-2 text-center">{r.cover === Infinity ? <Badge>Sin ventas</Badge> : r.cover < 7 ? <Badge tone="bad">{Math.floor(r.cover)} días</Badge> : <Badge tone="warn">{Math.floor(r.cover)} días</Badge>}</td>
+                    <td className="px-4 py-2 text-center">
+                      {r.cover === Infinity ? <Badge>Sin ventas</Badge> : r.cover < 7 ? <Badge tone="bad">{Math.floor(r.cover)} días</Badge> : <Badge tone="warn">{Math.floor(r.cover)} días</Badge>}
+                    </td>
                     <td className="px-4 py-2 text-center text-base font-black tabular">{r.need}</td>
                     <td className="px-4 py-2 text-right tabular">{money(r.need * r.v.cost)}</td>
                   </tr>

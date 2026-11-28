@@ -116,7 +116,10 @@ function ExpenseModal({ onClose }: { onClose: () => void }) {
           onChange={setAccountId}
           options={staticData.accounts.filter(a => isOwner || a.id === `caja-${branch}`).map(a => ({ value: a.id, label: a.name }))}
         />
-        <button className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-line py-4 text-sm font-bold text-ink-soft hover:border-lila-300 cursor-pointer" onClick={() => toast('En el sistema real se toma la foto del soporte con el celular.', { icon: '📸' })}>
+        <button
+          className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-line py-4 text-sm font-bold text-ink-soft hover:border-lila-300 cursor-pointer"
+          onClick={() => toast('En el sistema real se toma la foto del soporte con el celular.', { icon: '📸' })}
+        >
           <Camera className="size-4" /> Foto del soporte
         </button>
       </div>

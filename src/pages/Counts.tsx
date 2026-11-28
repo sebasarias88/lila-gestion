@@ -50,7 +50,22 @@ export function CountsPage() {
                   </td>
                   <td className="px-4 py-3 text-ink-soft">{dateTime(c.createdAt)}</td>
                   <td className="px-4 py-3">{userName(c.countedBy)}</td>
-                  <td className="px-4 py-3 text-center">{c.status === 'en_conteo' ? '—' : isOwner ? diff === 0 ? <Badge tone="ok">Cuadra</Badge> : <Badge tone="bad">{diff > 0 ? '+' : ''}{diff} und</Badge> : 'Oculto'}</td>
+                  <td className="px-4 py-3 text-center">
+                    {c.status === 'en_conteo' ? (
+                      '—'
+                    ) : isOwner ? (
+                      diff === 0 ? (
+                        <Badge tone="ok">Cuadra</Badge>
+                      ) : (
+                        <Badge tone="bad">
+                          {diff > 0 ? '+' : ''}
+                          {diff} und
+                        </Badge>
+                      )
+                    ) : (
+                      'Oculto'
+                    )}
+                  </td>
                   <td className="px-4 py-3">
                     {c.status === 'en_conteo' && <Badge tone="lila">Por contar</Badge>}
                     {c.status === 'por_aprobar' && <Badge tone="warn">Por aprobar</Badge>}
@@ -160,13 +175,26 @@ function CountSheet({ count, onClose }: { count: InventoryCount; onClose: () => 
     >
       <div className="relative mb-3">
         <ScanBarcode className="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-lila-500" />
-        <input autoFocus value={scan} onChange={e => setScan(e.target.value)} onKeyDown={e => e.key === 'Enter' && onScan()} placeholder="Escanea cada unidad (suma 1) o escribe la cantidad abajo…" className="h-11 w-full rounded-xl border-2 border-lila-200 pr-3 pl-11 font-semibold outline-none focus:border-lila-500" />
+        <input
+          autoFocus
+          value={scan}
+          onChange={e => setScan(e.target.value)}
+          onKeyDown={e => e.key === 'Enter' && onScan()}
+          placeholder="Escanea cada unidad (suma 1) o escribe la cantidad abajo…"
+          className="h-11 w-full rounded-xl border-2 border-lila-200 pr-3 pl-11 font-semibold outline-none focus:border-lila-500"
+        />
       </div>
       <div className="space-y-2">
         {count.lines.map(l => (
           <div key={l.variantId} className="flex items-center gap-3 rounded-xl border border-line px-3 py-2">
             <div className="flex-1 text-sm font-bold">{l.name}</div>
-            <Input inputMode="numeric" placeholder="0" value={counted[l.variantId] ?? ''} onChange={e => setCounted(c => ({ ...c, [l.variantId]: Number(e.target.value.replace(/\D/g, '')) || 0 }))} className="w-24 text-center font-bold" />
+            <Input
+              inputMode="numeric"
+              placeholder="0"
+              value={counted[l.variantId] ?? ''}
+              onChange={e => setCounted(c => ({ ...c, [l.variantId]: Number(e.target.value.replace(/\D/g, '')) || 0 }))}
+              className="w-24 text-center font-bold"
+            />
           </div>
         ))}
       </div>

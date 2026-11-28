@@ -161,7 +161,7 @@ export function TaxesPage() {
         <SkeletonRows rows={8} />
       ) : (
         <>
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="stat-grid grid grid-cols-2 gap-2 sm:gap-3 sm:grid-cols-3">
             <Stat label="IVA generado" value={money(data.generated)} hint="De las ventas, menos las devoluciones" />
             <Stat label="IVA descontable" value={money(data.deductibleTotal)} tone="ok" hint="De compras, gastos y comisiones con factura" />
             <Stat

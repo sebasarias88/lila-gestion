@@ -53,7 +53,9 @@ export function DashboardPage() {
       }
     const top = [...units.values()].sort((a, b) => b.revenue - a.revenue).slice(0, 6)
 
-    const expiring = (products.data ?? []).flatMap(p => p.variants.flatMap(v => v.lots.filter(l => daysFromNow(l.expiresAt) <= 45).map(l => ({ name: variantLabel(p, v.name), days: daysFromNow(l.expiresAt), qty: l.qty }))))
+    const expiring = (products.data ?? []).flatMap(p =>
+      p.variants.flatMap(v => v.lots.filter(l => daysFromNow(l.expiresAt) <= 45).map(l => ({ name: variantLabel(p, v.name), days: daysFromNow(l.expiresAt), qty: l.qty }))),
+    )
     expiring.sort((a, b) => a.days - b.days)
 
     return {
@@ -79,7 +81,7 @@ export function DashboardPage() {
   if (loading)
     return (
       <div className="space-y-4">
-        <Skeleton className="h-10 w-72" />
+        <Skeleton className="h-10 w-full max-w-72" />
         <div className="grid gap-3 sm:grid-cols-4">
           {Array.from({ length: 4 }, (_, i) => (
             <Skeleton key={i} className="h-24" />
@@ -92,7 +94,7 @@ export function DashboardPage() {
   return (
     <>
       <PageHeader title="Hola, Diana 💜" subtitle="Así va el negocio en las dos sedes, últimos 14 días." />
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="stat-grid grid grid-cols-2 gap-2 sm:gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Vendido hoy" value={money(data.todayTotal)} hint={`${data.todayCount} ventas en las dos sedes`} />
         <Stat label="Ventas 14 días" value={money(data.revenue)} hint={`Armenia ${money(data.byBranch.armenia)} · Quimbaya ${money(data.byBranch.quimbaya)}`} />
         <Stat label="Ganancia bruta" value={money(data.gross)} hint="Ventas sin IVA menos el costo de lo vendido" tone="ok" />
@@ -124,9 +126,7 @@ export function DashboardPage() {
               <span className="tabular">{money(data.tax - data.taxDeductible)}</span>
             </div>
           </div>
-          <p className="mt-3 rounded-xl bg-lila-50 p-3 text-xs text-ink-soft">
-            Cada compra que ingresas con factura electrónica del proveedor baja este valor. La contadora ve el mismo número.
-          </p>
+          <p className="mt-3 rounded-xl bg-lila-50 p-3 text-xs text-ink-soft">Cada compra que ingresas con factura electrónica del proveedor baja este valor. La contadora ve el mismo número.</p>
         </Card>
       </div>
 
