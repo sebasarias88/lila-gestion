@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Download, Info, Landmark } from 'lucide-react'
 import { useBooks } from '@/features/accounting/useBooks'
+import { ScopeBanner, ScopeToggle } from '@/features/accounting/ScopeToggle'
 import { dateOnly, docTypeName, money, taxOf } from '@/lib/format'
 import { downloadCsv } from '@/lib/csv'
 import { staticData } from '@/lib/mock/db'
@@ -47,7 +48,13 @@ export function TaxesPage() {
           { gross: 0, tax: 0 },
         )
         const c = customerOf(s.customerId)
-        return { s, c, base: s.subtotal - s.tax + s.surchargeTotal - (returns.gross - returns.tax), tax: s.tax - returns.tax, total: s.total - returns.gross }
+        return {
+          s,
+          c,
+          base: s.subtotal - s.tax + s.surchargeTotal - (returns.gross - returns.tax),
+          tax: s.tax - returns.tax,
+          total: s.total - returns.gross,
+        }
       })
     const byRate = new Map<string, { base: number; tax: number }>()
     for (const { s } of salesRows)
@@ -66,11 +73,39 @@ export function TaxesPage() {
       cur.tax += row.tax
       byDoc.set(row.s.docType, cur)
     }
-    const purchases = books.purchases.filter(p => inRange(p.createdAt)).map(p => ({ date: p.createdAt, who: p.supplier, nit: p.supplierNit, doc: p.invoiceNumber, base: p.subtotal, tax: p.tax, origin: 'Compra de mercancía' }))
-    const expenses = books.expenses.filter(e => inRange(e.at) && e.tax > 0).map(e => ({ date: e.at, who: e.description, nit: '—', doc: 'Gasto', base: e.amount - e.tax, tax: e.tax, origin: e.category }))
+    const purchases = books.purchases
+      .filter(p => inRange(p.createdAt))
+      .map(p => ({
+        date: p.createdAt,
+        who: p.supplier,
+        nit: p.supplierNit,
+        doc: p.invoiceNumber,
+        base: p.subtotal,
+        tax: p.tax,
+        origin: 'Compra de mercancía',
+      }))
+    const expenses = books.expenses
+      .filter(e => inRange(e.at) && e.tax > 0)
+      .map(e => ({
+        date: e.at,
+        who: e.description,
+        nit: '—',
+        doc: 'Gasto',
+        base: e.amount - e.tax,
+        tax: e.tax,
+        origin: e.category,
+      }))
     const commissions = books.receivables
       .filter(x => x.status === 'recibido' && x.receivedAt && inRange(x.receivedAt) && x.commissionTax > 0)
-      .map(x => ({ date: x.receivedAt!, who: staticData.paymentMethods.find(m => m.id === x.methodId)?.name ?? '', nit: '—', doc: x.saleNumber, base: x.commission, tax: x.commissionTax, origin: 'Comisión' }))
+      .map(x => ({
+        date: x.receivedAt!,
+        who: staticData.paymentMethods.find(m => m.id === x.methodId)?.name ?? '',
+        nit: '—',
+        doc: x.saleNumber,
+        base: x.commission,
+        tax: x.commissionTax,
+        origin: 'Comisión',
+      }))
     const deductible = [...purchases, ...expenses, ...commissions].sort((a, b) => b.date.localeCompare(a.date))
     const generated = salesRows.reduce((a, x) => a + x.tax, 0)
     const deductibleTotal = deductible.reduce((a, x) => a + x.tax, 0)
@@ -81,7 +116,17 @@ export function TaxesPage() {
     downloadCsv(
       `libro-ventas-${label}.csv`,
       ['Fecha', 'Documento', 'Tipo', 'Cliente', 'Identificación', 'Base', 'IVA', 'Total', 'CUFE'],
-      data.salesRows.map(({ s, c, base, tax, total }) => [dateOnly(s.createdAt), s.number, docTypeName[s.docType], c?.name ?? 'Consumidor final', c ? `${c.docType} ${c.docNumber}` : '222222222222', Math.round(base), Math.round(tax), Math.round(total), s.cufe ?? '']),
+      data.salesRows.map(({ s, c, base, tax, total }) => [
+        dateOnly(s.createdAt),
+        s.number,
+        docTypeName[s.docType],
+        c?.name ?? 'Consumidor final',
+        c ? `${c.docType} ${c.docNumber}` : '222222222222',
+        Math.round(base),
+        Math.round(tax),
+        Math.round(total),
+        s.cufe ?? '',
+      ]),
     )
   const exportPurchasesBook = () =>
     downloadCsv(
@@ -96,18 +141,22 @@ export function TaxesPage() {
         title="Impuestos (IVA)"
         subtitle="De dónde sale cada peso de IVA: el generado sale de las ventas y el descontable de las compras, los gastos con factura y las comisiones."
         actions={
-          <Segmented<Period>
-            value={period}
-            onChange={setPeriod}
-            options={[
-              { value: 'mes', label: 'Mes' },
-              { value: 'bimestre', label: 'Bimestre' },
-              { value: 'cuatrimestre', label: 'Cuatrimestre' },
-            ]}
-          />
+          <div className="flex flex-wrap gap-2">
+            <ScopeToggle />
+            <Segmented<Period>
+              value={period}
+              onChange={setPeriod}
+              options={[
+                { value: 'mes', label: 'Mes' },
+                { value: 'bimestre', label: 'Bimestre' },
+                { value: 'cuatrimestre', label: 'Cuatrimestre' },
+              ]}
+            />
+          </div>
         }
       />
       <p className="mb-4 text-sm font-bold text-ink-soft">Periodo: {label}</p>
+      <ScopeBanner hidden={books.hiddenInternal} />
       {books.loading ? (
         <SkeletonRows rows={8} />
       ) : (
@@ -115,7 +164,12 @@ export function TaxesPage() {
           <div className="grid gap-3 sm:grid-cols-3">
             <Stat label="IVA generado" value={money(data.generated)} hint="De las ventas, menos las devoluciones" />
             <Stat label="IVA descontable" value={money(data.deductibleTotal)} tone="ok" hint="De compras, gastos y comisiones con factura" />
-            <Stat label="Saldo estimado a pagar" value={money(data.generated - data.deductibleTotal)} tone={data.generated - data.deductibleTotal > 0 ? 'warn' : 'ok'} hint="Antes de retenciones y ajustes de la contadora" />
+            <Stat
+              label="Saldo estimado a pagar"
+              value={money(data.generated - data.deductibleTotal)}
+              tone={data.generated - data.deductibleTotal > 0 ? 'warn' : 'ok'}
+              hint="Antes de retenciones y ajustes de la contadora"
+            />
           </div>
           <div className="mt-4 grid gap-4 lg:grid-cols-2">
             <Card className="p-5">
@@ -152,8 +206,14 @@ export function TaxesPage() {
                 value={tab}
                 onChange={setTab}
                 options={[
-                  { value: 'ventas', label: `Libro de ventas (${data.salesRows.length})` },
-                  { value: 'compras', label: `IVA descontable (${data.deductible.length})` },
+                  {
+                    value: 'ventas',
+                    label: `Libro de ventas (${data.salesRows.length})`,
+                  },
+                  {
+                    value: 'compras',
+                    label: `IVA descontable (${data.deductible.length})`,
+                  },
                 ]}
               />
               <Button variant="secondary" icon={<Download className="size-4" />} onClick={tab === 'ventas' ? exportSalesBook : exportPurchasesBook}>
@@ -196,7 +256,8 @@ export function TaxesPage() {
           <div className="mt-4 flex items-start gap-2 rounded-2xl bg-lila-50 p-4 text-sm">
             <Info className="mt-0.5 size-4 shrink-0 text-lila-600" />
             <div>
-              Todo lo que se ve aquí también queda como asiento contable en las cuentas 240805 (IVA generado) y 240810 (IVA descontable). Ver <b>Contabilidad</b>. La declaración y las retenciones las define la contadora.
+              Todo lo que se ve aquí también queda como asiento contable en las cuentas 240805 (IVA generado) y 240810 (IVA descontable). Ver <b>Contabilidad</b>. La declaración y las retenciones las
+              define la contadora.
               <Landmark className="ml-1 inline size-4 text-lila-600" />
             </div>
           </div>

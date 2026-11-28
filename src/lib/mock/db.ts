@@ -96,7 +96,7 @@ const fresh = (): DB =>
     bankLines: seed.bankLines,
     employees: seed.employees,
     payrollRuns: seed.payrollRuns,
-    seq: { pos: 6400, fe: 1010, nc: 41, quote: 41, transfer: 118, count: 7, int: 0 },
+    seq: { pos: 6400, fe: 1010, nc: 41, quote: 41, transfer: 118, count: 7, int: seed.sales.filter(s => s.docType === 'interna').length },
   })
 
 function load(): DB {

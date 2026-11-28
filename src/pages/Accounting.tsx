@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
 import { Check, Download, Info, RotateCcw } from 'lucide-react'
 import { useBooks } from '@/features/accounting/useBooks'
+import { ScopeBanner, ScopeToggle } from '@/features/accounting/ScopeToggle'
 import { statements, trialBalance, usePucOverrides, type AccountKey, type JournalEntry } from '@/lib/accounting'
 import { dateOnly, money } from '@/lib/format'
 import { downloadCsv } from '@/lib/csv'
@@ -12,15 +13,30 @@ type Period = 'mes' | 'anio' | 'todo'
 
 function periodRange(p: Period) {
   const now = new Date()
-  if (p === 'mes') return { from: new Date(now.getFullYear(), now.getMonth(), 1).toISOString(), label: 'Este mes' }
-  if (p === 'anio') return { from: new Date(now.getFullYear(), 0, 1).toISOString(), label: `Año ${now.getFullYear()}` }
+  if (p === 'mes')
+    return {
+      from: new Date(now.getFullYear(), now.getMonth(), 1).toISOString(),
+      label: 'Este mes',
+    }
+  if (p === 'anio')
+    return {
+      from: new Date(now.getFullYear(), 0, 1).toISOString(),
+      label: `Año ${now.getFullYear()}`,
+    }
   return { from: '', label: 'Desde la apertura' }
 }
 
-const GROUP_NAME: Record<number, string> = { 1: 'Activo', 2: 'Pasivo', 3: 'Patrimonio', 4: 'Ingresos', 5: 'Gastos', 6: 'Costos de venta' }
+const GROUP_NAME: Record<number, string> = {
+  1: 'Activo',
+  2: 'Pasivo',
+  3: 'Patrimonio',
+  4: 'Ingresos',
+  5: 'Gastos',
+  6: 'Costos de venta',
+}
 
 export function AccountingPage() {
-  const { loading, journal, puc } = useBooks()
+  const { loading, journal, puc, hiddenInternal } = useBooks()
   const [tab, setTab] = useState<Tab>('diario')
   const [period, setPeriod] = useState<Period>('mes')
   const { from, label } = periodRange(period)
@@ -33,10 +49,25 @@ export function AccountingPage() {
   const trialPeriod = useMemo(() => trialBalance(inPeriod, puc), [inPeriod, puc])
   const balanceSheet = statements(trialAll)
   const income = statements(trialPeriod)
-  const opening = useMemo(() => new Map(trialBalance(journal.filter(e => e.date < from), puc).map(r => [r.account.key, r.balance])), [journal, from, puc])
+  const opening = useMemo(
+    () =>
+      new Map(
+        trialBalance(
+          journal.filter(e => e.date < from),
+          puc,
+        ).map(r => [r.account.key, r.balance]),
+      ),
+    [journal, from, puc],
+  )
   const periodMap = useMemo(() => new Map(trialPeriod.map(r => [r.account.key, r])), [trialPeriod])
   // Classic trial balance: opening balance + period movements = closing balance.
-  const trialRows = trialAll.map(r => ({ account: r.account, opening: opening.get(r.account.key) ?? 0, debit: periodMap.get(r.account.key)?.debit ?? 0, credit: periodMap.get(r.account.key)?.credit ?? 0, closing: r.balance }))
+  const trialRows = trialAll.map(r => ({
+    account: r.account,
+    opening: opening.get(r.account.key) ?? 0,
+    debit: periodMap.get(r.account.key)?.debit ?? 0,
+    credit: periodMap.get(r.account.key)?.credit ?? 0,
+    closing: r.balance,
+  }))
   const totals = trialPeriod.reduce((a, r) => ({ debit: a.debit + r.debit, credit: a.credit + r.credit }), { debit: 0, credit: 0 })
   const unbalanced = journal.filter(e => Math.abs(e.lines.reduce((a, l) => a + l.debit - l.credit, 0)) > 1)
 
@@ -46,24 +77,33 @@ export function AccountingPage() {
         title="Contabilidad"
         subtitle="Cada venta, compra, gasto, abono, consignación de Addi y recaudo genera solo su asiento con cuentas del PUC. La contadora puede revisar y exportar todo."
         actions={
-          <Segmented<Period>
-            value={period}
-            onChange={setPeriod}
-            options={[
-              { value: 'mes', label: 'Mes' },
-              { value: 'anio', label: 'Año' },
-              { value: 'todo', label: 'Todo' },
-            ]}
-          />
+          <div className="flex flex-wrap gap-2">
+            <ScopeToggle />
+            <Segmented<Period>
+              value={period}
+              onChange={setPeriod}
+              options={[
+                { value: 'mes', label: 'Mes' },
+                { value: 'anio', label: 'Año' },
+                { value: 'todo', label: 'Todo' },
+              ]}
+            />
+          </div>
         }
       />
+      <ScopeBanner hidden={hiddenInternal} />
       {loading ? (
         <SkeletonRows rows={10} />
       ) : (
         <>
           <div className="grid gap-3 sm:grid-cols-4">
             <Stat label="Asientos del periodo" value={inPeriod.length} hint={label} />
-            <Stat label="Débitos = Créditos" value={money(totals.debit)} tone={Math.round(totals.debit) === Math.round(totals.credit) ? 'ok' : 'bad'} hint={Math.round(totals.debit) === Math.round(totals.credit) ? 'Partida doble cuadrada' : 'Descuadre'} />
+            <Stat
+              label="Débitos = Créditos"
+              value={money(totals.debit)}
+              tone={Math.round(totals.debit) === Math.round(totals.credit) ? 'ok' : 'bad'}
+              hint={Math.round(totals.debit) === Math.round(totals.credit) ? 'Partida doble cuadrada' : 'Descuadre'}
+            />
             <Stat label="Utilidad del periodo" value={money(income.profit)} tone={income.profit >= 0 ? 'ok' : 'bad'} hint="Ingresos − costo − gastos" />
             <Stat label="Patrimonio a hoy" value={money(balanceSheet.assets - balanceSheet.liabilities)} hint="Activo − pasivo" />
           </div>
@@ -89,7 +129,13 @@ export function AccountingPage() {
                   <Button
                     variant="secondary"
                     icon={<Download className="size-4" />}
-                    onClick={() => downloadCsv(`balance-prueba-${label}.csv`, ['Cuenta', 'Nombre', 'Saldo anterior', 'Débitos', 'Créditos', 'Saldo final'], trialRows.map(r => [r.account.code, r.account.name, Math.round(r.opening), Math.round(r.debit), Math.round(r.credit), Math.round(r.closing)]))}
+                    onClick={() =>
+                      downloadCsv(
+                        `balance-prueba-${label}.csv`,
+                        ['Cuenta', 'Nombre', 'Saldo anterior', 'Débitos', 'Créditos', 'Saldo final'],
+                        trialRows.map(r => [r.account.code, r.account.name, Math.round(r.opening), Math.round(r.debit), Math.round(r.credit), Math.round(r.closing)]),
+                      )
+                    }
                   >
                     Excel
                   </Button>
@@ -153,7 +199,8 @@ export function AccountingPage() {
           <div className="mt-4 flex items-start gap-2 rounded-2xl bg-lila-50 p-4 text-sm">
             <Info className="mt-0.5 size-4 shrink-0 text-lila-600" />
             <div>
-              Las cuentas son sugeridas según el PUC para comerciantes. La contadora puede cambiar cualquier código en <b>Plan de cuentas</b> y todo se recalcula. Depreciaciones, provisiones, retenciones y ajustes de cierre los registra ella.
+              Las cuentas son sugeridas según el PUC para comerciantes. La contadora puede cambiar cualquier código en <b>Plan de cuentas</b> y todo se recalcula. Depreciaciones, provisiones,
+              retenciones y ajustes de cierre los registra ella.
               {unbalanced.length > 0 && <span className="ml-1 font-bold text-bad">Hay {unbalanced.length} asientos descuadrados.</span>}
             </div>
           </div>
@@ -170,7 +217,9 @@ function Journal({ entries, nameOf, label }: { entries: JournalEntry[]; nameOf: 
     downloadCsv(
       `libro-diario-${label}.csv`,
       ['Fecha', 'Comprobante', 'Tipo', 'Concepto', 'Cuenta', 'Nombre cuenta', 'Tercero', 'Débito', 'Crédito'],
-      entries.flatMap(e => e.lines.map(l => [dateOnly(e.date), e.doc, e.kind, e.concept, nameOf.get(l.account)?.code ?? '', nameOf.get(l.account)?.name ?? '', l.third ?? '', Math.round(l.debit), Math.round(l.credit)])),
+      entries.flatMap(e =>
+        e.lines.map(l => [dateOnly(e.date), e.doc, e.kind, e.concept, nameOf.get(l.account)?.code ?? '', nameOf.get(l.account)?.name ?? '', l.third ?? '', Math.round(l.debit), Math.round(l.credit)]),
+      ),
     )
   return (
     <Card>
@@ -220,7 +269,19 @@ function Journal({ entries, nameOf, label }: { entries: JournalEntry[]; nameOf: 
   )
 }
 
-function Ledger({ entries, account, setAccount, puc, label }: { entries: JournalEntry[]; account: AccountKey; setAccount: (k: AccountKey) => void; puc: { key: AccountKey; code: string; name: string; group: number }[]; label: string }) {
+function Ledger({
+  entries,
+  account,
+  setAccount,
+  puc,
+  label,
+}: {
+  entries: JournalEntry[]
+  account: AccountKey
+  setAccount: (k: AccountKey) => void
+  puc: { key: AccountKey; code: string; name: string; group: number }[]
+  label: string
+}) {
   const acc = puc.find(a => a.key === account)!
   const debitNature = acc.group === 1 || acc.group === 5 || acc.group === 6
   let running = 0
@@ -235,11 +296,26 @@ function Ledger({ entries, account, setAccount, puc, label }: { entries: Journal
   return (
     <Card>
       <div className="flex flex-wrap items-end justify-between gap-3 border-b border-line p-4">
-        <Select<AccountKey> label="Cuenta" className="w-80" value={account} onChange={setAccount} options={puc.map(a => ({ value: a.key, label: `${a.code} · ${a.name}` }))} />
+        <Select<AccountKey>
+          label="Cuenta"
+          className="w-80"
+          value={account}
+          onChange={setAccount}
+          options={puc.map(a => ({
+            value: a.key,
+            label: `${a.code} · ${a.name}`,
+          }))}
+        />
         <Button
           variant="secondary"
           icon={<Download className="size-4" />}
-          onClick={() => downloadCsv(`auxiliar-${acc.code}-${label}.csv`, ['Fecha', 'Comprobante', 'Concepto', 'Tercero', 'Débito', 'Crédito', 'Saldo'], rows.map(({ e, l, balance }) => [dateOnly(e.date), e.doc, e.concept, l.third ?? '', Math.round(l.debit), Math.round(l.credit), Math.round(balance)]))}
+          onClick={() =>
+            downloadCsv(
+              `auxiliar-${acc.code}-${label}.csv`,
+              ['Fecha', 'Comprobante', 'Concepto', 'Tercero', 'Débito', 'Crédito', 'Saldo'],
+              rows.map(({ e, l, balance }) => [dateOnly(e.date), e.doc, e.concept, l.third ?? '', Math.round(l.debit), Math.round(l.credit), Math.round(balance)]),
+            )
+          }
         >
           Excel
         </Button>
@@ -317,7 +393,17 @@ function PucEditor() {
                 .filter(a => a.group === g)
                 .map(a => (
                   <div key={a.key} className="flex items-center gap-3">
-                    <Input className="w-32 font-mono" inputMode="numeric" value={draft[a.key] ?? a.code} onChange={e => setDraft(d => ({ ...d, [a.key]: e.target.value.replace(/\D/g, '') }))} />
+                    <Input
+                      className="w-32 font-mono"
+                      inputMode="numeric"
+                      value={draft[a.key] ?? a.code}
+                      onChange={e =>
+                        setDraft(d => ({
+                          ...d,
+                          [a.key]: e.target.value.replace(/\D/g, ''),
+                        }))
+                      }
+                    />
                     <span className="text-sm font-semibold">{a.name}</span>
                     {overrides[a.key] && <Badge tone="lila">Editada</Badge>}
                   </div>

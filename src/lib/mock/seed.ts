@@ -12,6 +12,7 @@ import type {
   CashSession,
   CreditMovement,
   Customer,
+  DocType,
   Expense,
   KardexEntry,
   PaymentMethod,
@@ -184,6 +185,7 @@ const methodsWholesale = ['transferencia', 'efectivo', 'addi', 'sistecredito', '
 
 let posSeq = 6100
 let feSeq = 960
+let intSeq = 0
 for (let d = 13; d >= 0; d--) {
   const perDay = d === 0 ? 9 : 16 + Math.floor(rnd() * 14)
   for (let k = 0; k < perDay; k++) {
@@ -196,16 +198,17 @@ for (let d = 13; d >= 0; d--) {
     const surcharge = wholesale ? Math.round((subtotal * method.surchargeWholesalePct) / 100) : 0
     const branch = rnd() < 0.62 ? 'armenia' : 'quimbaya'
     const customer = wholesale ? pick(customers.filter(c => c.kind === 'mayorista')) : rnd() < 0.2 ? pick(customers) : null
-    const docType = wholesale || rnd() < 0.15 ? 'factura' : 'pos'
+    const roll = rnd()
+    const docType: DocType = wholesale || roll < 0.15 ? 'factura' : roll < 0.25 ? 'interna' : 'pos'
     const id = `s-${d}-${k}`
-    const number = docType === 'pos' ? `POSE${++posSeq}` : `LILA${++feSeq}`
+    const number = docType === 'pos' ? `POSE${++posSeq}` : docType === 'interna' ? `INT-${++intSeq}` : `LILA${++feSeq}`
     const createdAt = d === 0 ? new Date(Date.now() - (perDay - k) * 23 * 60000).toISOString() : daysAgo(d, 9 + Math.floor((k / perDay) * 10), Math.floor(rnd() * 59))
     const sale: Sale = {
       id,
       number,
       docType,
-      dianStatus: 'aceptada',
-      cufe: randomCufe(),
+      dianStatus: docType === 'interna' ? 'no_aplica' : 'aceptada',
+      cufe: docType === 'interna' ? null : randomCufe(),
       priceList,
       branch,
       sellerId: branch === 'armenia' ? 'u-valentina' : 'u-camila',
@@ -441,7 +444,7 @@ export const invoicing: InvoicingSettings = {
   rangeTo: 50000,
   validUntil: inDays(540),
   posEnabled: false,
-  internalEnabled: false,
+  internalEnabled: true,
 }
 
 const wl = (i: number, qty: number, list: 'detal' | 'distribuidor'): SaleLine => {

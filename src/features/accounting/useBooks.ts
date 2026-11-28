@@ -1,6 +1,20 @@
 import { useMemo } from 'react'
+import { create } from 'zustand'
 import { buildJournal, usePuc, type JournalEntry } from '@/lib/accounting'
 import { useCollections, useCreditMovements, useCustomers, useExpenses, useProducts, usePurchases, useReceivables, useSales } from '@/lib/queries'
+
+/**
+ * "Solo documentos electrónicos": the accountant's view of only what was transmitted to the DIAN.
+ * Internal sales (and their Addi/fiado receivables) are left out; the "Todos" view is the real business.
+ */
+type ScopeState = {
+  electronicOnly: boolean
+  setElectronicOnly: (v: boolean) => void
+}
+export const useBookScope = create<ScopeState>()(set => ({
+  electronicOnly: false,
+  setElectronicOnly: electronicOnly => set({ electronicOnly }),
+}))
 
 /** Every source the books are built from, cached by TanStack Query, combined in one memo. */
 export function useBooks() {
@@ -15,21 +29,52 @@ export function useBooks() {
   const puc = usePuc()
   const all = [sales, purchases, expenses, receivables, credit, collections, customers, products]
   const loading = all.some(q => q.isLoading)
+  const electronicOnly = useBookScope(s => s.electronicOnly)
+
+  const scoped = useMemo(() => {
+    const allSales = sales.data ?? []
+    if (!electronicOnly)
+      return {
+        sales: allSales,
+        receivables: receivables.data ?? [],
+        credit: credit.data ?? [],
+        hidden: 0,
+      }
+    const internal = new Set(allSales.filter(s => s.docType === 'interna').map(s => s.id))
+    const internalNumbers = new Set(allSales.filter(s => internal.has(s.id)).map(s => s.number))
+    return {
+      sales: allSales.filter(s => !internal.has(s.id)),
+      receivables: (receivables.data ?? []).filter(x => !x.saleId || !internal.has(x.saleId)),
+      credit: (credit.data ?? []).filter(m => !internalNumbers.has(m.ref)),
+      hidden: internal.size,
+    }
+  }, [electronicOnly, sales.data, receivables.data, credit.data])
 
   const journal = useMemo<JournalEntry[]>(() => {
     if (loading) return []
     return buildJournal({
-      sales: sales.data ?? [],
+      sales: scoped.sales,
       purchases: purchases.data ?? [],
       expenses: expenses.data ?? [],
-      receivables: receivables.data ?? [],
-      creditMovements: credit.data ?? [],
+      receivables: scoped.receivables,
+      creditMovements: scoped.credit,
       collections: collections.data ?? [],
       customers: customers.data ?? [],
       products: products.data ?? [],
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, sales.data, purchases.data, expenses.data, receivables.data, credit.data, collections.data, customers.data, products.data])
+  }, [loading, scoped, purchases.data, expenses.data, collections.data, customers.data, products.data])
 
-  return { loading, journal, puc, sales: sales.data ?? [], purchases: purchases.data ?? [], expenses: expenses.data ?? [], receivables: receivables.data ?? [], customers: customers.data ?? [] }
+  return {
+    loading,
+    journal,
+    puc,
+    electronicOnly,
+    hiddenInternal: scoped.hidden,
+    sales: scoped.sales,
+    purchases: purchases.data ?? [],
+    expenses: expenses.data ?? [],
+    receivables: scoped.receivables,
+    customers: customers.data ?? [],
+  }
 }
