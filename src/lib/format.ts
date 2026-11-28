@@ -4,6 +4,8 @@ const cop = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP',
 
 export const money = (n: number) => cop.format(Math.round(n))
 
+export const docTypeName = { pos: 'Tiquete POS electrónico', factura: 'Factura electrónica', interna: 'Sin documento electrónico' } as const
+
 export const branchName: Record<BranchId, string> = { armenia: 'Armenia', quimbaya: 'Quimbaya' }
 export const priceListName: Record<PriceList, string> = { detal: 'Detal', distribuidor: 'Distribuidor' }
 

@@ -3,7 +3,7 @@ import { Download, FileSpreadsheet, Send, Trophy, UserX } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { staticData } from '@/lib/mock/db'
 import { useCustomers, useExpenses, usePurchases, useSales } from '@/lib/queries'
-import { branchName, dateOnly, money, taxOf } from '@/lib/format'
+import { branchName, dateOnly, docTypeName, money, taxOf } from '@/lib/format'
 import { downloadCsv } from '@/lib/csv'
 import { Badge, Button, Card, PageHeader, Segmented, Skeleton, Stat, Table } from '@/components/ui'
 
@@ -79,7 +79,7 @@ export function ReportsPage() {
     downloadCsv(
       `ventas-${period}.csv`,
       ['Fecha', 'Documento', 'Tipo', 'Sede', 'Cliente', 'Base sin IVA', 'IVA', 'Recargo', 'Total', 'CUFE', 'Estado'],
-      r.ss.map(s => [dateOnly(s.createdAt), s.number, s.docType === 'pos' ? 'Tiquete POS' : 'Factura', branchName[s.branch], s.customerId ? customerName(s.customerId) : 'Consumidor final', Math.round(s.subtotal - s.tax), Math.round(s.tax), s.surchargeTotal, s.total, s.cufe ?? 'pendiente', s.status]),
+      r.ss.map(s => [dateOnly(s.createdAt), s.number, docTypeName[s.docType], branchName[s.branch], s.customerId ? customerName(s.customerId) : 'Consumidor final', Math.round(s.subtotal - s.tax), Math.round(s.tax), s.surchargeTotal, s.total, s.cufe ?? (s.docType === 'interna' ? 'no aplica' : 'pendiente'), s.status]),
     )
   const exportTax = () => {
     const rows: (string | number)[][] = []

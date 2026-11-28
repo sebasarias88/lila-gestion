@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { Banknote, FileText, Minus, PackagePlus, Percent, Plus, ScanBarcode, Search, Trash2, Truck, UserPlus, Vault } from 'lucide-react'
-import { api } from '@/lib/mock/db'
+import { api, staticData } from '@/lib/mock/db'
 import { qk, useAction, useCustomers, useProducts } from '@/lib/queries'
 import { useCart, useCurrentUser } from '@/lib/session'
 import { activePromo, cartTotals, priceCart, variantLabel } from '@/lib/pricing'
@@ -19,7 +19,8 @@ export function PosPage() {
   const customers = useCustomers()
   const cart = useCart()
   const [query, setQuery] = useState('')
-  const [docType, setDocType] = useState<DocType>('pos')
+  const inv = staticData.invoicing
+  const [docType, setDocType] = useState<DocType>(inv.posEnabled ? 'pos' : 'factura')
   const [checkoutOpen, setCheckoutOpen] = useState(false)
   const [customerOpen, setCustomerOpen] = useState(false)
   const [freightOpen, setFreightOpen] = useState(false)
@@ -234,16 +235,18 @@ export function PosPage() {
             value={docType}
             onChange={setDocType}
             options={[
-              { value: 'pos', label: 'Tiquete POS electrónico' },
-              { value: 'factura', label: 'Factura electrónica' },
+              ...(inv.posEnabled ? [{ value: 'pos' as const, label: 'Tiquete POS' }] : []),
+              { value: 'factura' as const, label: 'Factura electrónica' },
+              ...(inv.internalEnabled ? [{ value: 'interna' as const, label: 'Sin doc. electrónico' }] : []),
             ]}
           />
-          {docType === 'factura' && !customer && <p className="text-xs font-semibold text-warn">La factura electrónica necesita los datos del cliente: elige o crea uno.</p>}
+          {docType === 'factura' && !customer && <p className="text-xs text-ink-soft">Sin cliente elegido, la factura sale a consumidor final.</p>}
+          {docType === 'interna' && <p className="text-xs text-ink-soft">No se envía a la DIAN. Igual cuenta en la caja, el inventario y los reportes de IVA.</p>}
           <div className="grid grid-cols-[auto_1fr] gap-2">
             <Button variant="secondary" size="lg" icon={<FileText className="size-4" />} disabled={!lines.length} onClick={() => setQuoteOpen(true)}>
               Cotizar
             </Button>
-            <Button size="lg" icon={<Banknote className="size-5" />} disabled={!lines.length || (docType === 'factura' && !customer)} onClick={() => setCheckoutOpen(true)}>
+            <Button size="lg" icon={<Banknote className="size-5" />} disabled={!lines.length} onClick={() => setCheckoutOpen(true)}>
               Cobrar {lines.length ? money(totals.total) : ''}
             </Button>
           </div>

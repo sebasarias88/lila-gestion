@@ -26,6 +26,8 @@ const SCREENS: Record<string, string> = {
   '/bancos': 'Bancos',
   '/nomina': 'Nómina electrónica',
   '/reportes': 'Reportes',
+  '/impuestos': 'Impuestos',
+  '/contabilidad': 'Contabilidad',
   '/importar': 'Traer datos de Alegra',
   '/configuracion': 'Configuración',
 }
