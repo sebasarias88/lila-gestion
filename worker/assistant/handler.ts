@@ -60,34 +60,49 @@ function readMessages(body: unknown): ChatMessage[] | null {
   return messages.at(-1)?.role === 'user' ? messages : null
 }
 
-/** Text of a Workers AI answer (models return either `response` or OpenAI-style `choices`). */
+/** Text out of any content shape: a string, or a list of parts like [{ type: 'text', text }]. */
+function partsText(content: unknown): string {
+  if (typeof content === 'string') return content
+  if (Array.isArray(content)) return content.map(p => (typeof p === 'string' ? p : typeof (p as { text?: unknown })?.text === 'string' ? (p as { text: string }).text : '')).join('')
+  return ''
+}
+
+/**
+ * Text of a Workers AI answer. Models answer in different shapes:
+ * `response` (classic), OpenAI-style `choices`, or Responses-style `output`.
+ */
 function answerText(result: unknown): string {
-  const r = result as { response?: unknown; choices?: { message?: { content?: unknown } }[] }
-  const raw =
-    typeof r.response === 'string'
-      ? r.response
-      : typeof r.choices?.[0]?.message?.content === 'string'
-        ? r.choices[0].message.content
-        : ''
+  const r = (result ?? {}) as {
+    response?: unknown
+    choices?: { message?: { content?: unknown } }[]
+    output?: { content?: unknown }[]
+    output_text?: unknown
+  }
+  const raw = partsText(r.response) || partsText(r.choices?.[0]?.message?.content) || partsText(r.output_text) || (r.output ?? []).map(o => partsText(o?.content)).join('')
   // Some models write their reasoning between <think> tags: never show it.
   return raw.replace(/<think>[\s\S]*?<\/think>/g, '').trim()
 }
 
+const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 300)
+
 async function ask(env: Env, messages: { role: string; content: string }[]): Promise<string> {
   if (!env.AI) throw new Error('AI binding missing')
   const models = [env.ASSISTANT_MODEL ?? DEFAULT_MODEL, FALLBACK_MODEL]
-  let lastError: unknown
+  const failures: string[] = []
   for (const model of models) {
     try {
-      const result = await env.AI.run(model as Parameters<Ai['run']>[0], { messages, max_tokens: 700, temperature: 0.2 } as never)
+      const result = await env.AI.run(model as Parameters<Ai['run']>[0], { messages, max_tokens: 1200, temperature: 0.2 } as never)
       const text = answerText(result)
       if (text) return text
+      // Log the shape (never the content) so a format change is easy to spot in Observability.
+      const shape = JSON.stringify(result, (_k, v) => (typeof v === 'string' ? `<${v.length} chars>` : v)).slice(0, 400)
+      failures.push(`${model}: empty answer ${shape}`)
     } catch (error) {
-      lastError = error
-      console.error('Assistant model failed', model, error)
+      failures.push(`${model}: ${errorText(error)}`)
     }
   }
-  throw lastError instanceof Error ? lastError : new Error('Empty answer')
+  console.error('Assistant failed', failures)
+  throw new Error(failures.join(' | '))
 }
 
 /** POST /api/assistant { messages, screen, name, role, branch } */
@@ -122,7 +137,8 @@ export async function assistant(request: Request, env: Env): Promise<Response> {
   try {
     const reply = await ask(env, [{ role: 'system', content: prompt }, ...messages])
     return json({ reply, remaining })
-  } catch {
+  } catch (error) {
+    console.error('Assistant error', errorText(error))
     return errorResponse(502, 'El asistente no pudo responder ahora. Intenta de nuevo en un momento.')
   }
 }
