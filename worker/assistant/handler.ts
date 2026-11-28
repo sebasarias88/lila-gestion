@@ -86,13 +86,24 @@ function answerText(result: unknown): string {
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 300)
 
+/**
+ * Gemma 4 and Qwen 3 "think" before answering. On broad questions the thinking used up all the
+ * tokens and the answer came back empty (and slow). We ask them not to think, give room for long
+ * answers, and keep a plain attempt and a second model as backups.
+ */
 async function ask(env: Env, messages: { role: string; content: string }[]): Promise<string> {
   if (!env.AI) throw new Error('AI binding missing')
-  const models = [env.ASSISTANT_MODEL ?? DEFAULT_MODEL, FALLBACK_MODEL]
+  const main = env.ASSISTANT_MODEL ?? DEFAULT_MODEL
+  const noThinking = { chat_template_kwargs: { enable_thinking: false } }
+  const attempts: [string, Record<string, unknown>][] = [
+    [main, { ...noThinking, max_completion_tokens: 1500 }],
+    [main, { max_completion_tokens: 4000 }],
+    [FALLBACK_MODEL, { ...noThinking, max_tokens: 1500 }],
+  ]
   const failures: string[] = []
-  for (const model of models) {
+  for (const [model, options] of attempts) {
     try {
-      const result = await env.AI.run(model as Parameters<Ai['run']>[0], { messages, max_tokens: 1200, temperature: 0.2 } as never)
+      const result = await env.AI.run(model as Parameters<Ai['run']>[0], { messages, temperature: 0.2, ...options } as never)
       const text = answerText(result)
       if (text) return text
       // Log the shape (never the content) so a format change is easy to spot in Observability.
