@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { onlineManager, type QueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
-import { api } from './mock/db'
+import { api } from './backend'
 import { qk } from './queries'
 
 /**

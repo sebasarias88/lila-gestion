@@ -4,25 +4,45 @@ Sistema de ventas, inventario, caja y facturación electrónica para Lila Store 
 
 > Esta versión es el **demo**: funciona sin servidor, con datos de prueba guardados en el navegador (localStorage). La estructura de pantallas, hooks y caché es la misma que tendrá el sistema real con Supabase.
 
-## Arrancar
+## Arrancar (sistema real, base de datos local)
 
 ```bash
 pnpm install
-pnpm dev
+pnpm db:migrate:local   # crea las tablas en la base D1 local (.wrangler/)
+pnpm dev                # http://localhost:5173
 ```
 
-Usuarios del demo: **Diana** (dueña, PIN `1234`), **Valentina** (vendedora Armenia) y **Camila** (vendedora Quimbaya).
+La primera vez pide crear el usuario de la dueña (correo, contraseña y PIN).
+Después cada equipo se abre con ese correo y contraseña, y cada persona entra con su PIN.
 
-## Desplegar el demo en Cloudflare (link para la clienta)
+Para el demo público (datos en el navegador, sin base de datos): `pnpm dev:demo`.
+
+## Publicar el sistema real en la cuenta de Cloudflare de Lila
 
 ```bash
-pnpm wrangler login          # una sola vez
-pnpm run deploy              # build + wrangler deploy → https://lila-gestion-demo.<tu-cuenta>.workers.dev
+pnpm wrangler logout                     # si estabas con otra cuenta
+pnpm wrangler login                      # entra con la cuenta de Lila
+pnpm wrangler d1 create lila-gestion     # copia el database_id que imprime
+# pega ese id en wrangler.jsonc → d1_databases → database_id
+pnpm db:migrate                          # crea las tablas en Cloudflare
+pnpm run deploy                          # publica en https://lila-gestion.<subdominio>.workers.dev
 ```
 
-- El **asistente de IA** (botón Ayuda) usa Cloudflare Workers AI: gratis hasta 10.000 neuronas al día (unos cientos de preguntas). Solo responde de verdad desplegado; en local (`pnpm dev`) responde un texto de prueba porque `.dev.vars` tiene `ASSISTANT_FAKE=on`.
-- **Telegram (opcional)**: crea el bot con @BotFather y guarda el token con `pnpm wrangler secret put TELEGRAM_BOT_TOKEN`. Luego en el demo: Configuración → Notificaciones → Buscar chats → Conectar.
-- El manual que usa el asistente está en `worker/assistant/manual.ts`. Si cambia una pantalla o un botón, hay que actualizarlo.
+Opcional: `pnpm wrangler secret put TELEGRAM_BOT_TOKEN` para las alertas.
+La facturación queda en modo de prueba (`DIAN_MODE = "simulated"` en wrangler.jsonc) hasta conectar el proveedor.
+
+## Publicar el demo público
+
+```bash
+pnpm run deploy:demo                     # https://lila-gestion-demo.<subdominio>.workers.dev
+```
+
+## Base de datos
+
+- `migrations/` tiene las tablas. Cada cambio de tablas es un archivo nuevo (`0002_…sql`); nunca se edita uno ya aplicado.
+- Cada registro guarda su JSON completo en `data` (mismos tipos de `src/lib/types.ts`) y columnas para filtrar (`at`, `branch`, `status`, `ref`).
+- El inventario vive en la tabla `stock` y solo cambia con `qty = qty + ?`, así dos ventas al tiempo nunca se pisan.
+- Copias: D1 guarda el historial y se puede volver a cualquier momento de los últimos días (`wrangler d1 time-travel`).
 
 ## Stack
 

@@ -1,6 +1,6 @@
 import { Outlet, createHashHistory, createRootRoute, createRoute, createRouter, redirect } from '@tanstack/react-router'
 import { useSession } from './lib/session'
-import { staticData } from './lib/mock/db'
+import { staticData } from './lib/backend'
 import { Shell } from './components/Shell'
 import { LoginPage } from './pages/Login'
 import { PosPage } from './pages/Pos'

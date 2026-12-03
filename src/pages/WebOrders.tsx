@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import toast from 'react-hot-toast'
 import { CheckCircle2, Globe, PackageCheck, ReceiptText, Sparkles, Truck } from 'lucide-react'
-import { api } from '@/lib/mock/db'
+import { api, mode } from '@/lib/backend'
 import { qk, useAction, useWebOrders } from '@/lib/queries'
 import { useCurrentUser } from '@/lib/session'
 import { useOnline } from '@/lib/online'
@@ -27,7 +27,7 @@ export function WebOrdersPage() {
         title="Pedidos de lilastore.com.co"
         subtitle="Los pedidos de la web llegan aquí solos. Los pagados con Wompi se facturan con un clic y descuentan el inventario de la sede que despacha."
         actions={
-          isOwner && (
+          isOwner && mode === 'demo' && (
             <Button
               variant="secondary"
               icon={<Sparkles className="size-4" />}

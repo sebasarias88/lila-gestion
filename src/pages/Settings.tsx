@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { Bell, Building2, CreditCard, FileBadge2, KeyRound, Landmark, Plus, Save, Users } from 'lucide-react'
-import { api, staticData } from '@/lib/mock/db'
+import { api, staticData } from '@/lib/backend'
 import { useCurrentUser } from '@/lib/session'
 import { branchName, dateOnly, money } from '@/lib/format'
 import type { Account, BranchId, PaymentMethod, User } from '@/lib/types'
@@ -418,14 +418,21 @@ function InvoicingTab() {
     refresh()
   }
   const used = 6400 - 6100 + 1010 - 960
+  const [editing, setEditing] = useState(false)
   return (
     <div className="grid gap-4 lg:grid-cols-2">
+      {editing && <InvoicingModal onClose={() => setEditing(false)} onSave={async patch => (await set(patch), setEditing(false))} />}
       <Card className="space-y-3 p-5">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="font-extrabold">Conexión con la DIAN</div>
+          <Button size="sm" variant="secondary" onClick={() => setEditing(true)}>
+            Editar datos
+          </Button>
           {inv.environment === 'habilitacion' ? <Badge tone="warn">Ambiente de pruebas (habilitación)</Badge> : <Badge tone="ok">Producción</Badge>}
         </div>
-        <dl className="grid grid-cols-[180px_1fr] gap-y-2 text-sm">
+        <dl className="grid grid-cols-[minmax(0,180px)_1fr] gap-x-3 gap-y-2 text-sm">
+          <dt className="text-ink-soft">Empresa</dt>
+          <dd className="font-semibold">{inv.companyName ? `${inv.companyName} · NIT ${inv.nit}` : 'Sin configurar'}</dd>
           <dt className="text-ink-soft">Proveedor tecnológico</dt>
           <dd className="font-semibold">{inv.provider}</dd>
           <dt className="text-ink-soft">Resolución de numeración</dt>
@@ -435,7 +442,7 @@ function InvoicingTab() {
             {inv.rangeFrom.toLocaleString('es-CO')} a {inv.rangeTo.toLocaleString('es-CO')}
           </dd>
           <dt className="text-ink-soft">Vigente hasta</dt>
-          <dd className="font-semibold">{dateOnly(inv.validUntil)}</dd>
+          <dd className="font-semibold">{inv.validUntil ? dateOnly(inv.validUntil) : '—'}</dd>
           <dt className="text-ink-soft">Prefijo tiquete POS</dt>
           <dd className="font-semibold">{inv.posPrefix}</dd>
           <dt className="text-ink-soft">Prefijo factura</dt>
@@ -483,5 +490,71 @@ function InvoicingTab() {
         </p>
       </Card>
     </div>
+  )
+}
+
+/** Legal data and the numbering range the accountant gets from the DIAN (MUISCA, formato 1876). */
+function InvoicingModal({ onClose, onSave }: { onClose: () => void; onSave: (p: Partial<typeof staticData.invoicing>) => Promise<void> }) {
+  const inv = staticData.invoicing
+  const [f, setF] = useState({
+    companyName: inv.companyName ?? '',
+    nit: inv.nit ?? '',
+    taxRegime: inv.taxRegime ?? 'Responsable de IVA',
+    provider: inv.provider,
+    resolution: inv.resolution,
+    fePrefix: inv.fePrefix,
+    posPrefix: inv.posPrefix,
+    contingencyPrefix: inv.contingencyPrefix ?? '',
+    rangeFrom: String(inv.rangeFrom),
+    rangeTo: String(inv.rangeTo),
+    validUntil: inv.validUntil ? inv.validUntil.slice(0, 10) : '',
+    technicalKey: inv.technicalKey ?? '',
+  })
+  const [busy, setBusy] = useState(false)
+  const field = (key: keyof typeof f, label: string, extra: Record<string, unknown> = {}) => <Input label={label} value={f[key]} onChange={e => setF({ ...f, [key]: e.target.value })} {...extra} />
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Datos de facturación"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button
+            loading={busy}
+            onClick={async () => {
+              setBusy(true)
+              try {
+                await onSave({ ...f, rangeFrom: Number(f.rangeFrom) || 1, rangeTo: Number(f.rangeTo) || 1, validUntil: f.validUntil ? new Date(f.validUntil + 'T23:59:59-05:00').toISOString() : '' })
+              } catch (err) {
+                toast.error((err as Error).message)
+              } finally {
+                setBusy(false)
+              }
+            }}
+          >
+            Guardar
+          </Button>
+        </>
+      }
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        {field('companyName', 'Razón social')}
+        {field('nit', 'NIT con dígito de verificación')}
+        {field('taxRegime', 'Régimen')}
+        {field('provider', 'Proveedor tecnológico')}
+        {field('resolution', 'Número de resolución (formato 1876)')}
+        {field('validUntil', 'Vigente hasta', { type: 'date' })}
+        {field('fePrefix', 'Prefijo factura')}
+        {field('posPrefix', 'Prefijo POS electrónico')}
+        {field('rangeFrom', 'Rango desde', { inputMode: 'numeric' })}
+        {field('rangeTo', 'Rango hasta', { inputMode: 'numeric' })}
+        {field('contingencyPrefix', 'Prefijo de contingencia')}
+        {field('technicalKey', 'Clave técnica')}
+      </div>
+      <p className="mt-3 text-xs text-ink-soft">Estos datos los entrega la contadora cuando la DIAN autoriza la numeración. Salen impresos en cada factura.</p>
+    </Modal>
   )
 }

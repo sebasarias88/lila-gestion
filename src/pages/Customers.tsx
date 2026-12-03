@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
 import { BellRing, BookUser, HandCoins, MessageCircle, ScrollText, UserPlus } from 'lucide-react'
-import { api, staticData } from '@/lib/mock/db'
+import { api, staticData } from '@/lib/backend'
 import { qk, useAction, useCreditMovements, useCustomers } from '@/lib/queries'
 import { useCurrentUser } from '@/lib/session'
 import { dateOnly, dateTime, money } from '@/lib/format'

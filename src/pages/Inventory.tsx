@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
 import { AlertTriangle, Barcode, BadgePercent, CalendarX2, History, Plus, Printer, Tags } from 'lucide-react'
-import { api, staticData } from '@/lib/mock/db'
+import { api, staticData } from '@/lib/backend'
 import { qk, useAction, useKardex, useProducts } from '@/lib/queries'
 import { useCurrentUser } from '@/lib/session'
 import { branchName, dateOnly, dateTime, daysFromNow, money } from '@/lib/format'

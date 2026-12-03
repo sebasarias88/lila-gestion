@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import { staticData, subscribeAlerts } from '@/lib/mock/db'
+import { staticData, subscribeAlerts } from '@/lib/backend'
 import { branchName } from '@/lib/format'
 import type { AuditEvent } from '@/lib/types'
 

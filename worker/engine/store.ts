@@ -1,0 +1,173 @@
+import type { AuditEvent, AuditSeverity, BranchId, KardexType, Product } from '../../src/lib/types'
+
+/**
+ * Collections of business records. Each one is a D1 table with the same columns:
+ * id, at, branch, status, ref (copies used to filter and sort) and data (the full JSON).
+ */
+type Columns = { at?: (o: any) => string; branch?: (o: any) => string | null; status?: (o: any) => string | null; ref?: (o: any) => string | null }
+
+export const COLLECTIONS = {
+  products: { ref: o => o.category },
+  customers: { ref: o => o.docNumber },
+  sales: { at: o => o.createdAt, branch: o => o.branch, status: o => o.dianStatus, ref: o => o.number },
+  quotes: { at: o => o.createdAt, status: o => o.status, ref: o => o.number },
+  transfers: { at: o => o.createdAt, status: o => o.status, ref: o => o.number },
+  purchases: { at: o => o.createdAt, branch: o => o.branch, ref: o => o.invoiceNumber },
+  expenses: { at: o => o.at, branch: o => o.branch, ref: o => o.category },
+  receivables: { at: o => o.dueDate, status: o => o.status, ref: o => o.saleId },
+  credit_movements: { at: o => o.at, branch: o => o.branch, status: o => o.type, ref: o => o.customerId },
+  kardex: { at: o => o.at, branch: o => o.branch, status: o => o.type, ref: o => o.variantId },
+  cash_sessions: { at: o => o.openedAt, branch: o => o.branch, status: o => (o.closedAt ? 'cerrada' : 'abierta') },
+  collections: { at: o => o.at, branch: o => o.branch, status: o => (o.verified ? 'entregado' : 'pendiente') },
+  audit: { at: o => o.at, branch: o => o.branch, status: o => o.severity },
+  drawer_openings: { at: o => o.at, branch: o => o.branch },
+  web_orders: { at: o => o.createdAt, status: o => o.status, ref: o => String(o.number) },
+  counts: { at: o => o.createdAt, branch: o => o.branch, status: o => o.status, ref: o => o.number },
+  bank_lines: { at: o => o.date, ref: o => o.matchedWith ?? null },
+  employees: { branch: o => o.branch },
+  payroll_runs: { at: o => o.createdAt, ref: o => o.period },
+} satisfies Record<string, Columns>
+
+export type Collection = keyof typeof COLLECTIONS
+
+export type Where = { branch?: string; from?: string; to?: string; status?: string; ref?: string; order?: 'asc' | 'desc'; limit?: number }
+
+export const now = () => new Date().toISOString()
+export const uid = () => crypto.randomUUID()
+
+/**
+ * Unit of work over D1. Reads go to the database right away; every write is queued
+ * and sent in one batch by commit(), which D1 runs as a single transaction.
+ */
+export class Store {
+  private writes: D1PreparedStatement[] = []
+  private products: Product[] | null = null
+  readonly alerts: AuditEvent[] = []
+
+  constructor(readonly db: D1Database) {}
+
+  async all<T>(coll: Collection, where: Where = {}): Promise<T[]> {
+    const clauses: string[] = []
+    const params: unknown[] = []
+    if (where.branch) (clauses.push('branch = ?'), params.push(where.branch))
+    if (where.from) (clauses.push('at >= ?'), params.push(where.from))
+    if (where.to) (clauses.push('at <= ?'), params.push(where.to))
+    if (where.status) (clauses.push('status = ?'), params.push(where.status))
+    if (where.ref) (clauses.push('ref = ?'), params.push(where.ref))
+    const sql = `SELECT data FROM ${coll}${clauses.length ? ` WHERE ${clauses.join(' AND ')}` : ''} ORDER BY at ${where.order === 'asc' ? 'ASC' : 'DESC'}${where.limit ? ` LIMIT ${Math.floor(where.limit)}` : ''}`
+    const { results } = await this.db
+      .prepare(sql)
+      .bind(...params)
+      .all<{ data: string }>()
+    return results.map(r => JSON.parse(r.data) as T)
+  }
+
+  async get<T>(coll: Collection, id: string): Promise<T | null> {
+    const row = await this.db.prepare(`SELECT data FROM ${coll} WHERE id = ?`).bind(id).first<{ data: string }>()
+    return row ? (JSON.parse(row.data) as T) : null
+  }
+
+  /** Insert or replace a record (queued until commit). */
+  put<T extends { id: string }>(coll: Collection, obj: T) {
+    const cols = COLLECTIONS[coll] as Columns
+    let data: unknown = obj
+    if (coll === 'products') {
+      // Stock is kept in its own table; the product row never stores it.
+      const p = obj as unknown as Product
+      data = { ...p, variants: p.variants.map(v => ({ ...v, stock: { armenia: 0, quimbaya: 0 } })) }
+    }
+    this.writes.push(
+      this.db
+        .prepare(
+          `INSERT INTO ${coll} (id, at, branch, status, ref, data) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET at = excluded.at, branch = excluded.branch, status = excluded.status, ref = excluded.ref, data = excluded.data`,
+        )
+        .bind(obj.id, cols.at?.(obj) ?? '', cols.branch?.(obj) ?? null, cols.status?.(obj) ?? null, cols.ref?.(obj) ?? null, JSON.stringify(data)),
+    )
+  }
+
+  /** Every product with its live stock per branch. Cached for the request. */
+  async allProducts(): Promise<Product[]> {
+    if (this.products) return this.products
+    const [products, stock] = await Promise.all([
+      this.all<Product>('products', { order: 'asc' }),
+      this.db.prepare('SELECT variant_id, branch, qty FROM stock').all<{ variant_id: string; branch: BranchId; qty: number }>(),
+    ])
+    const byVariant = new Map<string, Record<BranchId, number>>()
+    for (const s of stock.results) {
+      const cur = byVariant.get(s.variant_id) ?? { armenia: 0, quimbaya: 0 }
+      cur[s.branch] = s.qty
+      byVariant.set(s.variant_id, cur)
+    }
+    for (const p of products) for (const v of p.variants) v.stock = byVariant.get(v.id) ?? { armenia: 0, quimbaya: 0 }
+    products.sort((a, b) => a.name.localeCompare(b.name, 'es'))
+    this.products = products
+    return products
+  }
+
+  async findVariant(variantId: string) {
+    for (const p of await this.allProducts()) {
+      const v = p.variants.find(x => x.id === variantId)
+      if (v) return { product: p, variant: v }
+    }
+    return null
+  }
+
+  /**
+   * Moves stock and writes the kardex line with the balance after the move.
+   * Services (fletes) have no stock row, so nothing is written for them.
+   */
+  moveStock(variantId: string, branch: BranchId, qty: number, type: KardexType, ref: string, userId: string) {
+    const at = now()
+    const id = uid()
+    this.writes.push(this.db.prepare('UPDATE stock SET qty = qty + ? WHERE variant_id = ? AND branch = ?').bind(qty, variantId, branch))
+    this.writes.push(
+      this.db
+        .prepare(
+          `INSERT INTO kardex (id, at, branch, status, ref, data)
+           SELECT ?, ?, ?, ?, ?, json_object('id', ?, 'variantId', ?, 'branch', ?, 'type', ?, 'qty', ?, 'balance', qty, 'ref', ?, 'userId', ?, 'at', ?)
+           FROM stock WHERE variant_id = ? AND branch = ?`,
+        )
+        .bind(id, at, branch, type, variantId, id, variantId, branch, type, qty, ref, userId, at, variantId, branch),
+    )
+  }
+
+  /** Creates the stock rows of a new variant (so later moves have a row to change). */
+  initStock(variantId: string, stock: Partial<Record<BranchId, number>> = {}) {
+    for (const branch of ['armenia', 'quimbaya'] as BranchId[]) {
+      this.writes.push(this.db.prepare('INSERT INTO stock (variant_id, branch, qty) VALUES (?, ?, ?) ON CONFLICT DO NOTHING').bind(variantId, branch, Math.round(stock[branch] ?? 0)))
+    }
+  }
+
+  log(userId: string, branch: BranchId | null, action: string, detail: string, severity: AuditSeverity = 'info') {
+    const event: AuditEvent = { id: uid(), at: now(), userId, branch, action, detail, severity }
+    this.put('audit', event)
+    if (severity !== 'info' || action === 'Cierre de caja cuadrado') this.alerts.push(event)
+  }
+
+  /** Next document number. Runs right away (atomic in SQLite) so two cashiers never get the same one. */
+  async next(name: string, start = 1): Promise<number> {
+    const row = await this.db.prepare('INSERT INTO counters (name, value) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value = value + 1 RETURNING value').bind(name, start).first<{ value: number }>()
+    return row!.value
+  }
+
+  async setting<T>(key: string): Promise<T | null> {
+    const row = await this.db.prepare('SELECT data FROM settings WHERE key = ?').bind(key).first<{ data: string }>()
+    return row ? (JSON.parse(row.data) as T) : null
+  }
+
+  putSetting(key: string, value: unknown) {
+    this.writes.push(this.db.prepare('INSERT INTO settings (key, data) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET data = excluded.data').bind(key, JSON.stringify(value)))
+  }
+
+  raw(stmt: D1PreparedStatement) {
+    this.writes.push(stmt)
+  }
+
+  async commit() {
+    if (!this.writes.length) return
+    const batch = this.writes
+    this.writes = []
+    this.products = null
+    await this.db.batch(batch)
+  }
+}

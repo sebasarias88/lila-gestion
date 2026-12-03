@@ -33,6 +33,7 @@ import {
   Percent,
 } from 'lucide-react'
 import { useCurrentUser, useSession } from '@/lib/session'
+import { mode, staticData } from '@/lib/backend'
 import { setSimulatedOffline, useOnline } from '@/lib/online'
 import { branchName } from '@/lib/format'
 import { Segmented, cx } from './ui'
@@ -107,7 +108,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <div className="grid size-9 place-items-center rounded-xl bg-lila-600 text-lg font-black text-white">L</div>
         <div>
           <div className="font-extrabold leading-tight">Lila Gestión</div>
-          <div className="text-xs text-ink-soft">Demo · datos de prueba</div>
+          <div className="text-xs text-ink-soft">{mode === 'demo' ? 'Demo · datos de prueba' : 'Lila Store'}</div>
         </div>
       </div>
       <div className="-mx-1 min-h-0 flex-1 space-y-4 overflow-auto px-1">
@@ -136,12 +137,14 @@ export function Shell({ children }: { children: ReactNode }) {
           </div>
         ))}
       </div>
-      <div className="mt-3 rounded-2xl bg-lila-50 p-3 text-xs text-ink-soft">
-        <div className="flex items-center gap-1.5 font-bold text-ink">
-          <ShoppingBag className="size-4 text-lila-600" /> Conectado a lilastore.com.co
+      {mode === 'demo' && (
+        <div className="mt-3 rounded-2xl bg-lila-50 p-3 text-xs text-ink-soft">
+          <div className="flex items-center gap-1.5 font-bold text-ink">
+            <ShoppingBag className="size-4 text-lila-600" /> Conectado a lilastore.com.co
+          </div>
+          Pedidos web y stock en tiempo real (en el sistema real).
         </div>
-        Pedidos web y stock en tiempo real (en el sistema real).
-      </div>
+      )}
     </nav>
   )
 
@@ -220,6 +223,11 @@ export function Shell({ children }: { children: ReactNode }) {
             </button>
           </div>
         </header>
+        {mode === 'remote' && (staticData as { dianMode?: string }).dianMode !== 'live' && (
+          <div className="border-b border-warn/20 bg-warn-soft px-4 py-1.5 text-center text-xs font-bold text-warn">
+            Modo de prueba: las facturas todavía no se envían a la DIAN (falta conectar el proveedor).
+          </div>
+        )}
         <main className="min-h-0 min-w-0 flex-1 overflow-auto p-3 sm:p-6">{children}</main>
         <HelpChat open={help} onClose={() => setHelp(false)} />
         {isOwner && <TelegramPanel open={bell} onClose={() => setBell(false)} />}

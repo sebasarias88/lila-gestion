@@ -1,6 +1,6 @@
 import type { Customer, Sale } from '@/lib/types'
 import { branchName, dateTime, money, taxOf } from '@/lib/format'
-import { staticData } from '@/lib/mock/db'
+import { staticData } from '@/lib/backend'
 
 /** Simple deterministic pattern standing in for the DIAN QR code. */
 function FakeQr({ seed }: { seed: string }) {
@@ -22,18 +22,24 @@ function FakeQr({ seed }: { seed: string }) {
 export function Ticket({ sale, customer }: { sale: Sale; customer?: Customer | null }) {
   const taxByRate = new Map<number, number>()
   sale.lines.forEach(l => taxByRate.set(l.taxRate, (taxByRate.get(l.taxRate) ?? 0) + taxOf(l.unitPrice * l.qty, l.taxRate)))
+  const inv = staticData.invoicing
   const docTitle = sale.docType === 'pos' ? 'DOCUMENTO EQUIVALENTE ELECTRÓNICO\nTIQUETE POS' : sale.docType === 'interna' ? 'COMPROBANTE INTERNO DE VENTA' : 'FACTURA ELECTRÓNICA DE VENTA'
   return (
     <div className="print-area mx-auto w-[302px] bg-white px-4 py-5 font-mono text-[11px] leading-snug text-black shadow-lg">
       <div className="text-center">
-        <div className="text-base font-bold">LILA STORE</div>
-        <div>NIT 000.000.000-0 (demo)</div>
-        <div>Responsable de IVA</div>
+        <div className="text-base font-bold">{inv.companyName || 'LILA STORE'}</div>
+        <div>NIT {inv.nit || '000.000.000-0 (demo)'}</div>
+        <div>{inv.taxRegime || 'Responsable de IVA'}</div>
         <div>Sede {branchName[sale.branch]}</div>
         <div className="mt-2 font-bold whitespace-pre-line">{docTitle}</div>
         <div className="font-bold">No. {sale.number}</div>
         <div>{dateTime(sale.createdAt)}</div>
-        {sale.docType !== 'interna' && <div className="mt-1">Res. DIAN 18764000000000 (demo)</div>}
+        {sale.docType !== 'interna' && (
+          <div className="mt-1">
+            Res. DIAN {inv.resolution || '18764000000000 (demo)'}
+            {inv.validUntil && sale.docType === 'factura' && ` · ${inv.fePrefix}${inv.rangeFrom} a ${inv.fePrefix}${inv.rangeTo}`}
+          </div>
+        )}
       </div>
       <div className="my-2 border-t border-dashed border-black" />
       <div>Cliente: {customer ? customer.name : 'Consumidor final'}</div>

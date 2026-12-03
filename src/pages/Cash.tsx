@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import toast from 'react-hot-toast'
 import { CheckCheck, EyeOff, HandCoins, Lock, Receipt, Send } from 'lucide-react'
-import { api, staticData } from '@/lib/mock/db'
+import { api, staticData } from '@/lib/backend'
 import { qk, useAction, useCashSessions, useCashSummary } from '@/lib/queries'
 import { useCurrentUser } from '@/lib/session'
 import { branchName, dateTime, money } from '@/lib/format'

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
 import { CheckCircle2, CloudOff, Loader2, MessageCircle, Plus, Printer, Trash2 } from 'lucide-react'
-import { api, staticData } from '@/lib/mock/db'
+import { api, staticData } from '@/lib/backend'
 import { qk, useAction } from '@/lib/queries'
 import { useCart, useCurrentUser } from '@/lib/session'
 import { cartTotals, surchargeFor } from '@/lib/pricing'

@@ -11,6 +11,8 @@ export type User = {
   /** Sellers only see their own branch. The owner sees every branch. */
   branch: BranchId | null
   pin?: string
+  /** Only people who sign in a device (the owner) have an email. */
+  email?: string
   /** Max line discount without the owner's PIN. */
   maxDiscountPct: number
   active: boolean
@@ -108,6 +110,8 @@ export type Sale = {
   number: string
   docType: DocType
   dianStatus: DianStatus
+  /** Last answer of the DIAN when it rejected the document. */
+  dianMessage?: string
   cufe: string | null
   priceList: PriceList
   branch: BranchId
@@ -275,6 +279,10 @@ export type DrawerOpening = { id: string; at: string; userId: string; branch: Br
 export type Branch = { id: BranchId; name: string; address: string; phone: string; cashBase: number }
 
 export type InvoicingSettings = {
+  /** Legal data printed on every ticket. */
+  companyName?: string
+  nit?: string
+  taxRegime?: string
   provider: string
   environment: 'habilitacion' | 'produccion'
   posPrefix: string
@@ -283,6 +291,10 @@ export type InvoicingSettings = {
   rangeFrom: number
   rangeTo: number
   validUntil: string
+  /** Clave técnica of the numbering range (from the DIAN, used for the CUFE). */
+  technicalKey?: string
+  /** Prefix authorized for contingency invoices (when the store has no internet). */
+  contingencyPrefix?: string
   /** Electronic POS ticket available at the register. */
   posEnabled: boolean
   /** Sales without an electronic document (decided by the accountant). They still count in every report. */

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
 import { ClipboardCheck, ClipboardList, Plus, ScanBarcode, ShieldCheck } from 'lucide-react'
-import { api, staticData } from '@/lib/mock/db'
+import { api, staticData } from '@/lib/backend'
 import { qk, useAction, useCounts, useProducts } from '@/lib/queries'
 import { useCurrentUser } from '@/lib/session'
 import { branchName, dateTime } from '@/lib/format'

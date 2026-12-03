@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Download, FileSpreadsheet, Send, Trophy, UserX } from 'lucide-react'
 import toast from 'react-hot-toast'
-import { staticData } from '@/lib/mock/db'
+import { staticData } from '@/lib/backend'
 import { useCustomers, useExpenses, usePurchases, useSales } from '@/lib/queries'
 import { branchName, dateOnly, docTypeName, money, taxOf } from '@/lib/format'
 import { downloadCsv } from '@/lib/csv'

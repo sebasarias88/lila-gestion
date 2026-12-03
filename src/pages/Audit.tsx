@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { AlertOctagon, AlertTriangle, Info, Send } from 'lucide-react'
 import { useAudit } from '@/lib/queries'
-import { staticData } from '@/lib/mock/db'
+import { staticData } from '@/lib/backend'
 import { branchName, dateTime } from '@/lib/format'
 import type { AuditSeverity } from '@/lib/types'
 import { Card, PageHeader, Segmented, SkeletonRows } from '@/components/ui'

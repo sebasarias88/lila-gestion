@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import toast from 'react-hot-toast'
 import { CheckCircle2, Landmark, Link2, Upload } from 'lucide-react'
-import { api, staticData } from '@/lib/mock/db'
+import { api, staticData } from '@/lib/backend'
 import { qk, useAction, useBankLines, useExpenses, useReceivables, useSales } from '@/lib/queries'
 import { useCurrentUser } from '@/lib/session'
 import { dateOnly, money } from '@/lib/format'

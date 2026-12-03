@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import toast from 'react-hot-toast'
 import { Button, Input, Modal, Select } from './ui'
-import { api } from '@/lib/mock/db'
+import { api } from '@/lib/backend'
 import { qk, useAction } from '@/lib/queries'
 import { nitCheckDigit } from '@/lib/format'
 import type { Customer } from '@/lib/types'

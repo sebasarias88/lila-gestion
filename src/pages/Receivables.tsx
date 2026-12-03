@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import toast from 'react-hot-toast'
 import { CalendarClock, CheckCircle2 } from 'lucide-react'
-import { api, staticData } from '@/lib/mock/db'
+import { api, staticData } from '@/lib/backend'
 import { qk, useAction, useReceivables } from '@/lib/queries'
 import { useCurrentUser } from '@/lib/session'
 import { dateOnly, daysFromNow, money } from '@/lib/format'

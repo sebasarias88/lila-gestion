@@ -4,7 +4,7 @@ import { useBooks } from '@/features/accounting/useBooks'
 import { ScopeBanner, ScopeToggle } from '@/features/accounting/ScopeToggle'
 import { dateOnly, docTypeName, money, taxOf } from '@/lib/format'
 import { downloadCsv } from '@/lib/csv'
-import { staticData } from '@/lib/mock/db'
+import { staticData } from '@/lib/backend'
 import { Badge, Button, Card, PageHeader, Segmented, SkeletonRows, Stat, Table } from '@/components/ui'
 
 type Period = 'mes' | 'bimestre' | 'cuatrimestre'
