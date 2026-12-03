@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
-import { AlertTriangle, Barcode, BadgePercent, CalendarX2, History, Plus, Printer, Tags } from 'lucide-react'
+import { AlertTriangle, Barcode, BadgePercent, CalendarX2, History, Pencil, Plus, Printer, Tags, Trash2 } from 'lucide-react'
 import { api, staticData } from '@/lib/backend'
 import { qk, useAction, useKardex, useProducts } from '@/lib/queries'
 import { useCurrentUser } from '@/lib/session'
@@ -32,6 +32,8 @@ export function InventoryPage() {
   const [barcodeFor, setBarcodeFor] = useState<{ p: Product; v: Variant } | null>(null)
   const [promoOpen, setPromoOpen] = useState(false)
   const [labelsOpen, setLabelsOpen] = useState(false)
+  const [editing, setEditing] = useState<Product | 'new' | null>(null)
+  const [shown, setShown] = useState(150)
 
   const rows = useMemo(() => {
     const term = q.trim().toLowerCase()
@@ -71,6 +73,11 @@ export function InventoryPage() {
             <Button size="sm" variant="secondary" icon={<Tags className="size-4" />} disabled={!rows.length} onClick={() => setLabelsOpen(true)}>
               Etiquetas
             </Button>
+            {isOwner && (
+              <Button size="sm" icon={<Plus className="size-4" />} onClick={() => setEditing('new')}>
+                Nuevo producto
+              </Button>
+            )}
           </div>
           <Segmented<Filter>
             value={filter}
@@ -86,7 +93,7 @@ export function InventoryPage() {
           <SkeletonRows rows={10} />
         ) : (
           <Table head={['Producto', 'Códigos de barra', 'Armenia', 'Quimbaya', 'Detal', 'Distribuidor', isOwner ? 'Costo / margen' : '', 'Vencimiento', '']}>
-            {rows.map(({ p, v }) => {
+            {rows.slice(0, shown).map(({ p, v }) => {
               const lot = v.lots.slice().sort((a, b) => a.expiresAt.localeCompare(b.expiresAt))[0]
               const days = lot ? daysFromNow(lot.expiresAt) : null
               const margin = 1 - v.cost / (v.priceRetail / 1.19)
@@ -140,16 +147,31 @@ export function InventoryPage() {
                     )}
                   </td>
                   <td className="px-4 py-3">
-                    <Button size="sm" variant="ghost" icon={<History className="size-4" />} onClick={() => setKardexFor({ p, v })}>
-                      Kardex
-                    </Button>
+                    <div className="flex justify-end gap-1">
+                      <Button size="sm" variant="ghost" icon={<History className="size-4" />} onClick={() => setKardexFor({ p, v })}>
+                        Kardex
+                      </Button>
+                      {isOwner && (
+                        <Button size="sm" variant="ghost" icon={<Pencil className="size-4" />} onClick={() => setEditing(p)}>
+                          Editar
+                        </Button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               )
             })}
           </Table>
         )}
+        {rows.length > shown && (
+          <div className="border-t border-line p-4 text-center">
+            <Button variant="ghost" onClick={() => setShown(n => n + 300)}>
+              Ver más ({rows.length - shown} restantes)
+            </Button>
+          </div>
+        )}
       </Card>
+      {editing && <ProductModal initial={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
       {kardexFor && <KardexModal p={kardexFor.p} v={kardexFor.v} onClose={() => setKardexFor(null)} />}
       {promoOpen && <PromoModal variants={rows.map(r => r.v)} onClose={() => setPromoOpen(false)} />}
       {labelsOpen && <LabelsModal rows={rows.slice(0, 30)} onClose={() => setLabelsOpen(false)} />}
@@ -309,6 +331,114 @@ function LabelsModal({ rows, onClose }: { rows: { p: Product; v: Variant }[]; on
             {v.barcodes[0] && <BarcodeSvg code={v.barcodes[0]} height={36} />}
           </div>
         ))}
+      </div>
+    </Modal>
+  )
+}
+
+const emptyVariant = (productId: string): Variant => ({ id: crypto.randomUUID(), productId, name: 'Única', barcodes: [], priceRetail: 0, priceWholesale: 0, cost: 0, stock: { armenia: 0, quimbaya: 0 }, minStock: 2, lots: [] })
+
+/** Create or edit a product with its variants (tones, sizes, aromas). Owner only. */
+function ProductModal({ initial, onClose }: { initial: Product | null; onClose: () => void }) {
+  const { user } = useCurrentUser()
+  const [p, setP] = useState<Product>(() => {
+    if (initial) return structuredClone(initial)
+    const id = crypto.randomUUID()
+    return { id, name: '', brand: '', category: '', taxRate: 19, variants: [emptyVariant(id)] }
+  })
+  const save = useAction(() => api.saveProduct(p, user!.id), [qk.products, qk.audit])
+  const setV = (i: number, patch: Partial<Variant>) => setP({ ...p, variants: p.variants.map((v, j) => (j === i ? { ...v, ...patch } : v)) })
+  const num = (s: string) => Number(s.replace(/\D/g, '')) || 0
+  const valid = p.name.trim() && p.variants.length > 0 && p.variants.every(v => v.name.trim() && v.priceRetail > 0)
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      size="xl"
+      title={initial ? `Editar · ${initial.name}` : 'Nuevo producto'}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button
+            loading={save.isPending}
+            disabled={!valid}
+            onClick={async () => {
+              try {
+                await save.mutateAsync(undefined)
+                toast.success('Producto guardado')
+                onClose()
+              } catch (err) {
+                toast.error((err as Error).message)
+              }
+            }}
+          >
+            Guardar
+          </Button>
+        </>
+      }
+    >
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Input label="Nombre" value={p.name} onChange={e => setP({ ...p, name: e.target.value })} />
+        <Input label="Marca" value={p.brand} onChange={e => setP({ ...p, brand: e.target.value })} />
+        <Input label="Categoría" value={p.category} onChange={e => setP({ ...p, category: e.target.value })} />
+        <div>
+          <div className="mb-1 text-sm font-bold">IVA</div>
+          <Segmented<string>
+            value={String(p.taxRate)}
+            onChange={v => setP({ ...p, taxRate: Number(v) })}
+            options={[
+              { value: '19', label: '19%' },
+              { value: '5', label: '5%' },
+              { value: '0', label: '0%' },
+            ]}
+          />
+        </div>
+      </div>
+      <div className="mt-5 mb-2 flex items-center justify-between">
+        <div className="font-extrabold">Variantes</div>
+        <Button size="sm" variant="secondary" icon={<Plus className="size-4" />} onClick={() => setP({ ...p, variants: [...p.variants, emptyVariant(p.id)] })}>
+          Agregar variante
+        </Button>
+      </div>
+      <div className="space-y-3">
+        {p.variants.map((v, i) => {
+          const isNew = !initial?.variants.some(x => x.id === v.id)
+          return (
+            <div key={v.id} className="rounded-2xl border border-line p-3">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+                <Input label="Variante (tono, tamaño…)" value={v.name} onChange={e => setV(i, { name: e.target.value })} />
+                <Input label="Código de barras" value={v.barcodes.join(', ')} onChange={e => setV(i, { barcodes: e.target.value.split(/[,\s]+/).filter(Boolean) })} />
+                <Input label="Precio detal (con IVA)" inputMode="numeric" value={v.priceRetail ? v.priceRetail.toLocaleString('es-CO') : ''} onChange={e => setV(i, { priceRetail: num(e.target.value) })} />
+                <Input label="Precio distribuidor" inputMode="numeric" value={v.priceWholesale ? v.priceWholesale.toLocaleString('es-CO') : ''} onChange={e => setV(i, { priceWholesale: num(e.target.value) })} />
+                <Input label="Costo (sin IVA)" inputMode="numeric" value={v.cost ? v.cost.toLocaleString('es-CO') : ''} onChange={e => setV(i, { cost: num(e.target.value) })} />
+                <Input label="Mínimo por sede" inputMode="numeric" value={String(v.minStock)} onChange={e => setV(i, { minStock: num(e.target.value) })} />
+              </div>
+              <div className="mt-3 flex flex-wrap items-end gap-3">
+                {isNew ? (
+                  <>
+                    <div className="w-36">
+                      <Input label="Inicial Armenia" inputMode="numeric" value={String(v.stock.armenia)} onChange={e => setV(i, { stock: { ...v.stock, armenia: num(e.target.value) } })} />
+                    </div>
+                    <div className="w-36">
+                      <Input label="Inicial Quimbaya" inputMode="numeric" value={String(v.stock.quimbaya)} onChange={e => setV(i, { stock: { ...v.stock, quimbaya: num(e.target.value) } })} />
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-xs text-ink-soft">
+                    Existencias: Armenia {v.stock.armenia} · Quimbaya {v.stock.quimbaya}. Cambian con ventas, compras, traslados y conteos.
+                  </p>
+                )}
+                {isNew && p.variants.length > 1 && (
+                  <Button size="sm" variant="ghost" className="ml-auto" icon={<Trash2 className="size-4" />} onClick={() => setP({ ...p, variants: p.variants.filter((_, j) => j !== i) })}>
+                    Quitar
+                  </Button>
+                )}
+              </div>
+            </div>
+          )
+        })}
       </div>
     </Modal>
   )

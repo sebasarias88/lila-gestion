@@ -205,6 +205,28 @@ export const api = {
     log(userId, null, 'Código de barras agregado', `${found.product.name} · ${found.variant.name}: ${code}`)
     save()
   },
+  async saveProduct(product: Product, userId: string) {
+    await wait(400)
+    const i = db.products.findIndex(p => p.id === product.id)
+    if (i >= 0) {
+      // Stock only changes through sales, purchases and counts.
+      const before = db.products[i]
+      product.variants.forEach(v => (v.stock = before.variants.find(x => x.id === v.id)?.stock ?? v.stock))
+      db.products[i] = product
+    } else db.products.push(product)
+    log(userId, null, i >= 0 ? 'Producto modificado' : 'Producto creado', product.name)
+    save()
+  },
+  async importCatalog(products: Product[]) {
+    await wait(300)
+    for (const p of products) {
+      const i = db.products.findIndex(x => x.id === p.id)
+      if (i >= 0) db.products[i] = p
+      else db.products.push(p)
+    }
+    save()
+    return { products: products.length, newVariants: 0 }
+  },
   async kardex(variantId: string) {
     await wait(250)
     return db.kardex.filter(k => k.variantId === variantId)
@@ -697,6 +719,12 @@ export const api = {
     await wait()
     return db.bankLines.slice().sort((a, b) => b.date.localeCompare(a.date))
   },
+  async importBankLines(lines: Omit<BankLine, 'id' | 'matchedWith'>[], userId: string) {
+    await wait(300)
+    lines.forEach(l => db.bankLines.push({ ...l, id: uid(), matchedWith: null } as BankLine))
+    log(userId, null, 'Extracto bancario cargado', `${lines.length} movimientos`)
+    save()
+  },
   async matchBankLine(id: string, ref: string, userId: string) {
     await wait(300)
     const l = db.bankLines.find(x => x.id === id)
@@ -709,6 +737,14 @@ export const api = {
   async payroll() {
     await wait()
     return { employees: db.employees, runs: db.payrollRuns.slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt)) }
+  },
+  async saveEmployee(e: Employee, userId: string) {
+    await wait(300)
+    const i = db.employees.findIndex(x => x.id === e.id)
+    if (i >= 0) db.employees[i] = e
+    else db.employees.push({ ...e, id: e.id || uid() })
+    log(userId, e.branch, 'Empleado guardado', e.name)
+    save()
   },
   async runPayroll(period: string, userId: string) {
     await wait(1200)
