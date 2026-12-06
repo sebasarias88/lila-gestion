@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { BranchId, PriceList, SaleLine, User } from './types'
-import { staticData } from './mock/db'
+import { staticData } from './backend'
 
 type SessionState = {
   userId: string | null

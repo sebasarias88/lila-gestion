@@ -3,6 +3,8 @@ import type {
   BankLine,
   Branch,
   Employee,
+  Supplier,
+  SupplierPayment,
   InventoryCount,
   InvoicingSettings,
   PayrollRun,
@@ -35,7 +37,7 @@ const rnd = () => {
   s = (s * 16807) % 2147483647
   return (s - 1) / 2147483646
 }
-const pick = <T,>(arr: T[]): T => arr.at(Math.floor(rnd() * arr.length)) as T
+const pick = <T>(arr: T[]): T => arr.at(Math.floor(rnd() * arr.length)) as T
 const ean = () => {
   const base = '77' + Array.from({ length: 10 }, () => Math.floor(rnd() * 10)).join('')
   const sum = base.split('').reduce((a, n, i) => a + Number(n) * (i % 2 ? 3 : 1), 0)
@@ -65,6 +67,8 @@ export const accounts: Account[] = [
   { id: 'bancolombia', name: 'Bancolombia', type: 'banco' },
   { id: 'nequi', name: 'Nequi', type: 'billetera' },
   { id: 'daviplata', name: 'Daviplata', type: 'billetera' },
+  { id: 'caja-contadora', name: 'Caja de la contadora', type: 'caja', openingBalance: 1500000 },
+  { id: 'visa-bancolombia', name: 'Tarjeta Visa Bancolombia', type: 'tarjeta' },
 ]
 
 export const paymentMethods: PaymentMethod[] = [
@@ -72,13 +76,35 @@ export const paymentMethods: PaymentMethod[] = [
   { id: 'nequi', name: 'Nequi', kind: 'inmediato', surchargeWholesalePct: 0, commissionPct: 0, commissionPlusTax: false, payoutDays: 0, accountId: 'nequi', opensDrawer: false },
   { id: 'daviplata', name: 'Daviplata', kind: 'inmediato', surchargeWholesalePct: 0, commissionPct: 0, commissionPlusTax: false, payoutDays: 0, accountId: 'daviplata', opensDrawer: false },
   { id: 'llave', name: 'Llave (Bre-B)', kind: 'inmediato', surchargeWholesalePct: 0, commissionPct: 0, commissionPlusTax: false, payoutDays: 0, accountId: 'bancolombia', opensDrawer: false },
-  { id: 'transferencia', name: 'Transferencia Bancolombia', kind: 'inmediato', surchargeWholesalePct: 0, commissionPct: 0, commissionPlusTax: false, payoutDays: 0, accountId: 'bancolombia', opensDrawer: false },
+  {
+    id: 'transferencia',
+    name: 'Transferencia Bancolombia',
+    kind: 'inmediato',
+    surchargeWholesalePct: 0,
+    commissionPct: 0,
+    commissionPlusTax: false,
+    payoutDays: 0,
+    accountId: 'bancolombia',
+    opensDrawer: false,
+  },
   { id: 'debito', name: 'Tarjeta débito', kind: 'inmediato', surchargeWholesalePct: 0, commissionPct: 0, commissionPlusTax: false, payoutDays: 0, accountId: 'bancolombia', opensDrawer: false },
   { id: 'credito', name: 'Tarjeta crédito', kind: 'inmediato', surchargeWholesalePct: 5, commissionPct: 0, commissionPlusTax: false, payoutDays: 0, accountId: 'bancolombia', opensDrawer: false },
   { id: 'addi', name: 'Addi', kind: 'entidad', surchargeWholesalePct: 6.5, commissionPct: 6.5, commissionPlusTax: true, payoutDays: 30, accountId: 'bancolombia', opensDrawer: false },
   { id: 'sistecredito', name: 'Sistecrédito', kind: 'entidad', surchargeWholesalePct: 3.5, commissionPct: 3.5, commissionPlusTax: false, payoutDays: 45, accountId: 'bancolombia', opensDrawer: false },
   { id: 'sumaspay', name: 'SumasPay', kind: 'entidad', surchargeWholesalePct: 0, commissionPct: 0, commissionPlusTax: false, payoutDays: 1, accountId: 'bancolombia', opensDrawer: false },
   { id: 'fiado', name: 'Fiado (crédito)', kind: 'fiado', surchargeWholesalePct: 0, commissionPct: 0, commissionPlusTax: false, payoutDays: 0, accountId: null, opensDrawer: false },
+  { id: 'saldo', name: 'Saldo a favor del cliente', kind: 'fiado', surchargeWholesalePct: 0, commissionPct: 0, commissionPlusTax: false, payoutDays: 0, accountId: null, opensDrawer: false },
+  {
+    id: 'proveedor',
+    name: 'Consignación directa a proveedor',
+    kind: 'inmediato',
+    surchargeWholesalePct: 0,
+    commissionPct: 0,
+    commissionPlusTax: false,
+    payoutDays: 0,
+    accountId: null,
+    opensDrawer: false,
+  },
 ]
 
 type Def = [name: string, brand: string, category: string, retail: number, wholesale: number, cost: number, variants: string[], tax?: number]
@@ -140,18 +166,82 @@ products.push({
   category: 'Servicios',
   taxRate: 0,
   isService: true,
-  variants: [
-    { id: 'p-fletes-v1', productId: 'p-fletes', name: 'Única', barcodes: [], priceRetail: 0, priceWholesale: 0, cost: 0, stock: { armenia: 0, quimbaya: 0 }, minStock: 0, lots: [] },
-  ],
+  variants: [{ id: 'p-fletes-v1', productId: 'p-fletes', name: 'Única', barcodes: [], priceRetail: 0, priceWholesale: 0, cost: 0, stock: { armenia: 0, quimbaya: 0 }, minStock: 0, lots: [] }],
 })
 
 export const customers: Customer[] = [
-  { id: 'c-1', name: 'Distribuidora Belleza Total SAS', docType: 'NIT', docNumber: '901458772', email: 'compras@bellezatotal.co', phone: '3104567812', city: 'Pereira', address: 'Cra 8 # 21-30', kind: 'mayorista', reminderEveryDays: 7 },
-  { id: 'c-2', name: 'Marcela Ospina', docType: 'CC', docNumber: '41926533', email: 'marce.ospina@gmail.com', phone: '3157781230', city: 'Armenia', address: 'Calle 12 # 15-40', kind: 'mayorista', reminderEveryDays: 5 },
-  { id: 'c-3', name: 'Andrea González Vargas', docType: 'CC', docNumber: '1094887310', email: 'andreagv@hotmail.com', phone: '3013348877', city: 'Armenia', address: 'Barrio La Castellana', kind: 'detal', reminderEveryDays: 0 },
-  { id: 'c-4', name: 'Tienda Glamour Calarcá', docType: 'NIT', docNumber: '1097345221', email: 'glamourcalarca@gmail.com', phone: '3208891245', city: 'Calarcá', address: 'Cra 25 # 38-12', kind: 'mayorista', reminderEveryDays: 7 },
-  { id: 'c-5', name: 'Luisa Fernanda Rincón', docType: 'CC', docNumber: '1094901122', email: 'luisarincon@gmail.com', phone: '3185524490', city: 'Quimbaya', address: 'Calle 15 # 4-21', kind: 'detal', reminderEveryDays: 0 },
-  { id: 'c-6', name: 'Salón Divas Montenegro', docType: 'NIT', docNumber: '901221873', email: 'divasmontenegro@gmail.com', phone: '3126670099', city: 'Montenegro', address: 'Carrera 6 # 12-08', kind: 'mayorista', reminderEveryDays: 10 },
+  {
+    id: 'c-1',
+    name: 'Distribuidora Belleza Total SAS',
+    docType: 'NIT',
+    docNumber: '901458772',
+    email: 'compras@bellezatotal.co',
+    phone: '3104567812',
+    city: 'Pereira',
+    address: 'Cra 8 # 21-30',
+    kind: 'mayorista',
+    reminderEveryDays: 7,
+  },
+  {
+    id: 'c-2',
+    name: 'Marcela Ospina',
+    docType: 'CC',
+    docNumber: '41926533',
+    email: 'marce.ospina@gmail.com',
+    phone: '3157781230',
+    city: 'Armenia',
+    address: 'Calle 12 # 15-40',
+    kind: 'mayorista',
+    reminderEveryDays: 5,
+  },
+  {
+    id: 'c-3',
+    name: 'Andrea González Vargas',
+    docType: 'CC',
+    docNumber: '1094887310',
+    email: 'andreagv@hotmail.com',
+    phone: '3013348877',
+    city: 'Armenia',
+    address: 'Barrio La Castellana',
+    kind: 'detal',
+    reminderEveryDays: 0,
+  },
+  {
+    id: 'c-4',
+    name: 'Tienda Glamour Calarcá',
+    docType: 'NIT',
+    docNumber: '1097345221',
+    email: 'glamourcalarca@gmail.com',
+    phone: '3208891245',
+    city: 'Calarcá',
+    address: 'Cra 25 # 38-12',
+    kind: 'mayorista',
+    reminderEveryDays: 7,
+  },
+  {
+    id: 'c-5',
+    name: 'Luisa Fernanda Rincón',
+    docType: 'CC',
+    docNumber: '1094901122',
+    email: 'luisarincon@gmail.com',
+    phone: '3185524490',
+    city: 'Quimbaya',
+    address: 'Calle 15 # 4-21',
+    kind: 'detal',
+    reminderEveryDays: 0,
+  },
+  {
+    id: 'c-6',
+    name: 'Salón Divas Montenegro',
+    docType: 'NIT',
+    docNumber: '901221873',
+    email: 'divasmontenegro@gmail.com',
+    phone: '3126670099',
+    city: 'Montenegro',
+    address: 'Carrera 6 # 12-08',
+    kind: 'mayorista',
+    reminderEveryDays: 10,
+  },
 ]
 
 const allVariants = products.filter(p => !p.isService).flatMap(p => p.variants.map(v => ({ p, v })))
@@ -289,11 +379,33 @@ creditMovements.push(
 export const quotes: Quote[] = [
   (() => {
     const lines = makeLines('distribuidor')
-    return { id: 'q-1', number: 'COT-0041', customerId: 'c-1', customerName: 'Distribuidora Belleza Total SAS', priceList: 'distribuidor' as const, lines, total: lines.reduce((a, l) => a + l.unitPrice * l.qty, 0), validUntil: inDays(6), status: 'abierta' as const, createdAt: daysAgo(2) }
+    return {
+      id: 'q-1',
+      number: 'COT-0041',
+      customerId: 'c-1',
+      customerName: 'Distribuidora Belleza Total SAS',
+      priceList: 'distribuidor' as const,
+      lines,
+      total: lines.reduce((a, l) => a + l.unitPrice * l.qty, 0),
+      validUntil: inDays(6),
+      status: 'abierta' as const,
+      createdAt: daysAgo(2),
+    }
   })(),
   (() => {
     const lines = makeLines('distribuidor')
-    return { id: 'q-2', number: 'COT-0040', customerId: 'c-6', customerName: 'Salón Divas Montenegro', priceList: 'distribuidor' as const, lines, total: lines.reduce((a, l) => a + l.unitPrice * l.qty, 0), validUntil: inDays(-1), status: 'vencida' as const, createdAt: daysAgo(9) }
+    return {
+      id: 'q-2',
+      number: 'COT-0040',
+      customerId: 'c-6',
+      customerName: 'Salón Divas Montenegro',
+      priceList: 'distribuidor' as const,
+      lines,
+      total: lines.reduce((a, l) => a + l.unitPrice * l.qty, 0),
+      validUntil: inDays(-1),
+      status: 'vencida' as const,
+      createdAt: daysAgo(9),
+    }
   })(),
 ]
 
@@ -375,10 +487,86 @@ export const purchases: Purchase[] = [
     createdAt: daysAgo(ago, 10),
   })),
 ]
+export const suppliers: Supplier[] = [
+  {
+    id: 'sup-samy',
+    name: 'Cosméticos Samy SAS',
+    nit: '800145332',
+    phone: '3104567890',
+    email: 'cartera@samy.com.co',
+    city: 'Bogotá',
+    bankInfo: 'Bancolombia ahorros 123-456789-01',
+    creditDays: 30,
+    notes: '',
+    active: true,
+  },
+  {
+    id: 'sup-belleza',
+    name: 'Distribuidora Belleza Express SAS',
+    nit: '901233871',
+    phone: '3157894561',
+    email: 'ventas@bellezaexpress.co',
+    city: 'Medellín',
+    bankInfo: 'Davivienda corriente 0550-1234-5678',
+    creditDays: 15,
+    notes: '',
+    active: true,
+  },
+  {
+    id: 'sup-glam',
+    name: 'Importadora Glam Colombia SAS',
+    nit: '900874120',
+    phone: '3001237788',
+    email: 'pagos@glam.co',
+    city: 'Cali',
+    bankInfo: 'Bancolombia corriente 987-654321-00',
+    creditDays: 30,
+    notes: '',
+    active: true,
+  },
+  {
+    id: 'sup-vogue',
+    name: 'Laboratorios Vogue SAS',
+    nit: '860512330',
+    phone: '6015550000',
+    email: 'cartera@vogue.com.co',
+    city: 'Bogotá',
+    bankInfo: 'BBVA ahorros 001-222333-44',
+    creditDays: 45,
+    notes: '',
+    active: true,
+  },
+]
+
+export const supplierPayments: SupplierPayment[] = []
+let ceSeq = 0
 purchases.forEach(pu => {
   pu.subtotal = pu.lines.reduce((a, l) => a + l.unitCost * l.qty, 0)
   pu.tax = Math.round(pu.lines.reduce((a, l) => a + (l.unitCost * l.qty * l.taxRate) / 100, 0))
   pu.total = pu.subtotal + pu.tax
+  pu.supplierId = suppliers.find(x => x.nit === pu.supplierNit)?.id
+  const sup = suppliers.find(x => x.id === pu.supplierId)!
+  pu.dueDate = new Date(new Date(pu.createdAt).getTime() + sup.creditDays * 864e5).toISOString()
+  // Older invoices are paid by transfer 8 days later; the recent ones are still owed.
+  const paidAt = new Date(new Date(pu.createdAt).getTime() + 8 * 864e5)
+  if (paidAt < new Date()) {
+    pu.paid = pu.total
+    pu.status = 'pagada'
+    supplierPayments.push({
+      id: `ce-${pu.id}`,
+      number: `CE-${String(++ceSeq).padStart(4, '0')}`,
+      supplierId: sup.id,
+      amount: pu.total,
+      accountId: 'bancolombia',
+      allocations: [{ purchaseId: pu.id, invoiceNumber: pu.invoiceNumber, amount: pu.total }],
+      note: `Pago factura ${pu.invoiceNumber}`,
+      userId: 'u-diana',
+      at: paidAt.toISOString(),
+    })
+  } else {
+    pu.paid = 0
+    pu.status = 'pendiente'
+  }
 })
 
 export const expenses: Expense[] = [
@@ -398,7 +586,17 @@ products.forEach(p =>
     branchIds.forEach(b => {
       kardex.push({ id: `k-i-${v.id}-${b}`, variantId: v.id, branch: b, type: 'inicial', qty: v.stock[b] + 4, balance: v.stock[b] + 4, ref: 'Importado de Alegra', userId: 'u-diana', at: daysAgo(20) })
       if (v.stock[b] > 0) {
-        kardex.push({ id: `k-s-${v.id}-${b}`, variantId: v.id, branch: b, type: 'venta', qty: -4, balance: v.stock[b], ref: 'Ventas del periodo', userId: b === 'armenia' ? 'u-valentina' : 'u-camila', at: daysAgo(5) })
+        kardex.push({
+          id: `k-s-${v.id}-${b}`,
+          variantId: v.id,
+          branch: b,
+          type: 'venta',
+          qty: -4,
+          balance: v.stock[b],
+          ref: 'Ventas del periodo',
+          userId: b === 'armenia' ? 'u-valentina' : 'u-camila',
+          at: daysAgo(5),
+        })
       }
     })
   }),
@@ -407,9 +605,42 @@ products.forEach(p =>
 const openedToday = daysAgo(0, 8, 2)
 export const cashSessions: CashSession[] = [
   { id: 'cs-a-today', branch: 'armenia', openedBy: 'u-valentina', openedAt: openedToday, openingCash: 200000, closedBy: null, closedAt: null, countedCash: null, expectedCash: null, difference: null },
-  { id: 'cs-q-today', branch: 'quimbaya', openedBy: 'u-camila', openedAt: daysAgo(0, 8, 15), openingCash: 150000, closedBy: null, closedAt: null, countedCash: null, expectedCash: null, difference: null },
-  { id: 'cs-a-1', branch: 'armenia', openedBy: 'u-valentina', openedAt: daysAgo(1, 8), openingCash: 200000, closedBy: 'u-valentina', closedAt: daysAgo(1, 19, 10), countedCash: 1832000, expectedCash: 1842000, difference: -10000 },
-  { id: 'cs-q-1', branch: 'quimbaya', openedBy: 'u-camila', openedAt: daysAgo(1, 8), openingCash: 150000, closedBy: 'u-camila', closedAt: daysAgo(1, 19, 5), countedCash: 964500, expectedCash: 964500, difference: 0 },
+  {
+    id: 'cs-q-today',
+    branch: 'quimbaya',
+    openedBy: 'u-camila',
+    openedAt: daysAgo(0, 8, 15),
+    openingCash: 150000,
+    closedBy: null,
+    closedAt: null,
+    countedCash: null,
+    expectedCash: null,
+    difference: null,
+  },
+  {
+    id: 'cs-a-1',
+    branch: 'armenia',
+    openedBy: 'u-valentina',
+    openedAt: daysAgo(1, 8),
+    openingCash: 200000,
+    closedBy: 'u-valentina',
+    closedAt: daysAgo(1, 19, 10),
+    countedCash: 1832000,
+    expectedCash: 1842000,
+    difference: -10000,
+  },
+  {
+    id: 'cs-q-1',
+    branch: 'quimbaya',
+    openedBy: 'u-camila',
+    openedAt: daysAgo(1, 8),
+    openingCash: 150000,
+    closedBy: 'u-camila',
+    closedAt: daysAgo(1, 19, 5),
+    countedCash: 964500,
+    expectedCash: 964500,
+    difference: 0,
+  },
 ]
 
 export const collections: ThirdPartyCollection[] = [
@@ -425,9 +656,7 @@ export const audit: AuditEvent[] = [
   { id: 'a-5', at: daysAgo(3, 16), userId: 'u-valentina', branch: 'armenia', action: 'Traslado recibido con diferencias', detail: 'TR-0117 · llegó 1 unidad menos', severity: 'critical' },
 ]
 
-export const drawerOpenings = [
-  { id: 'd-1', at: daysAgo(0, 9, 55), userId: 'u-camila', branch: 'quimbaya' as BranchId, reason: 'Cambio de billete', saleId: null },
-]
+export const drawerOpenings = [{ id: 'd-1', at: daysAgo(0, 9, 55), userId: 'u-camila', branch: 'quimbaya' as BranchId, reason: 'Cambio de billete', saleId: null }]
 
 export const branches: Branch[] = [
   { id: 'armenia', name: 'Armenia', address: 'Cra 15 Calle 16 esquina, local 4', phone: '3150000001', cashBase: 200000 },
@@ -451,7 +680,20 @@ const wl = (i: number, qty: number, list: 'detal' | 'distribuidor'): SaleLine =>
   const { p, v } = allVariants.at(i)!
   return { variantId: v.id, name: `${p.name} · ${v.name}`, qty, unitPrice: list === 'detal' ? v.priceRetail : v.priceWholesale, taxRate: p.taxRate, unitCost: v.cost }
 }
-const webOrder = (n: number, name: string, doc: string, phone: string, city: string, lines: SaleLine[], shipping: number, method: string, paid: boolean, wantsInvoice: boolean, minutesAgo: number, list: 'detal' | 'distribuidor' = 'detal'): WebOrder => ({
+const webOrder = (
+  n: number,
+  name: string,
+  doc: string,
+  phone: string,
+  city: string,
+  lines: SaleLine[],
+  shipping: number,
+  method: string,
+  paid: boolean,
+  wantsInvoice: boolean,
+  minutesAgo: number,
+  list: 'detal' | 'distribuidor' = 'detal',
+): WebOrder => ({
   id: `w-${n}`,
   number: n,
   customerName: name,
@@ -474,7 +716,20 @@ const webOrder = (n: number, name: string, doc: string, phone: string, city: str
 export const webOrders: WebOrder[] = [
   webOrder(1043, 'Juliana Restrepo', '1094932210', '3104455667', 'Pereira', [wl(0, 2, 'detal'), wl(11, 1, 'detal')], 12500, 'Wompi (tarjeta)', true, true, 18),
   webOrder(1042, 'Natalia Gómez', '1097112983', '3017788990', 'Armenia', [wl(6, 1, 'detal')], 0, 'Transferencia', false, false, 95),
-  webOrder(1041, 'Belleza Express Tuluá', '901334221', '3189900112', 'Tuluá', [wl(2, 6, 'distribuidor'), wl(9, 6, 'distribuidor'), wl(15, 12, 'distribuidor')], 18000, 'Wompi (PSE)', true, true, 260, 'distribuidor'),
+  webOrder(
+    1041,
+    'Belleza Express Tuluá',
+    '901334221',
+    '3189900112',
+    'Tuluá',
+    [wl(2, 6, 'distribuidor'), wl(9, 6, 'distribuidor'), wl(15, 12, 'distribuidor')],
+    18000,
+    'Wompi (PSE)',
+    true,
+    true,
+    260,
+    'distribuidor',
+  ),
 ]
 
 export const employees: Employee[] = [

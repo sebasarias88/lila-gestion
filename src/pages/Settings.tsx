@@ -1,15 +1,16 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
-import { Bell, Building2, CreditCard, FileBadge2, KeyRound, Landmark, Plus, Save, Users } from 'lucide-react'
-import { api, staticData } from '@/lib/mock/db'
+import { Bell, Building2, CreditCard, FileBadge2, KeyRound, Landmark, MessageSquareText, Plus, Save, Users } from 'lucide-react'
+import { api, staticData } from '@/lib/backend'
 import { useCurrentUser } from '@/lib/session'
 import { branchName, dateOnly, money } from '@/lib/format'
-import type { Account, BranchId, PaymentMethod, User } from '@/lib/types'
+import type { Account, BranchId, PaymentMethod, Role, User } from '@/lib/types'
+import { DEFAULT_QUOTE_MESSAGE, fillQuoteMessage, quoteMessageFields } from '@/lib/quoteMessage'
 import { Badge, Button, Card, Input, Modal, MoneyInput, PageHeader, Select, Table, cx } from '@/components/ui'
 import { TelegramConnect } from '@/features/notifications/TelegramPanel'
 
-type Tab = 'pagos' | 'cuentas' | 'usuarios' | 'sedes' | 'facturacion' | 'notificaciones'
+type Tab = 'pagos' | 'cuentas' | 'usuarios' | 'sedes' | 'facturacion' | 'cotizaciones' | 'notificaciones'
 
 const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
   { id: 'pagos', label: 'Medios de pago', icon: <CreditCard className="size-4" /> },
@@ -17,6 +18,7 @@ const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
   { id: 'usuarios', label: 'Usuarios y PIN', icon: <Users className="size-4" /> },
   { id: 'sedes', label: 'Sedes', icon: <Building2 className="size-4" /> },
   { id: 'facturacion', label: 'Facturación DIAN', icon: <FileBadge2 className="size-4" /> },
+  { id: 'cotizaciones', label: 'Mensaje de cotización', icon: <MessageSquareText className="size-4" /> },
   { id: 'notificaciones', label: 'Notificaciones', icon: <Bell className="size-4" /> },
 ]
 
@@ -55,6 +57,7 @@ export function SettingsPage() {
       {tab === 'usuarios' && <UsersTab />}
       {tab === 'sedes' && <BranchesTab />}
       {tab === 'facturacion' && <InvoicingTab />}
+      {tab === 'cotizaciones' && <QuoteMessageTab />}
       {tab === 'notificaciones' && (
         <Card className="max-w-xl space-y-4 p-5">
           <div>
@@ -182,7 +185,7 @@ function AccountsTab() {
           {staticData.accounts.map(a => (
             <tr key={a.id}>
               <td className="px-4 py-3 font-bold">{a.name}</td>
-              <td className="px-4 py-3">{a.type === 'caja' ? 'Caja (efectivo)' : a.type === 'banco' ? 'Banco' : 'Billetera'}</td>
+              <td className="px-4 py-3">{a.type === 'caja' ? 'Caja (efectivo)' : a.type === 'banco' ? 'Banco' : a.type === 'tarjeta' ? 'Tarjeta de crédito' : 'Billetera'}</td>
               <td className="px-4 py-3 text-sm text-ink-soft">
                 {staticData.paymentMethods
                   .filter(m => m.accountId === a.id || (!m.accountId && a.type === 'caja' && m.kind === 'inmediato'))
@@ -204,6 +207,7 @@ function AccountsTab() {
             { value: 'banco', label: 'Banco' },
             { value: 'billetera', label: 'Billetera (Nequi, Daviplata)' },
             { value: 'caja', label: 'Caja (efectivo)' },
+            { value: 'tarjeta', label: 'Tarjeta de crédito', hint: 'Para pagar proveedores con tarjeta y llevar lo que se le debe' },
           ]}
         />
         <Button
@@ -242,9 +246,9 @@ function UsersTab() {
         {staticData.users.map(u => (
           <tr key={u.id}>
             <td className="px-4 py-3 font-bold">{u.name}</td>
-            <td className="px-4 py-3">{u.role === 'owner' ? <Badge tone="lila">Dueña</Badge> : <Badge>Vendedora</Badge>}</td>
+            <td className="px-4 py-3">{u.role === 'owner' ? <Badge tone="lila">Dueña</Badge> : u.role === 'accountant' ? <Badge tone="ok">Contadora</Badge> : <Badge>Vendedora</Badge>}</td>
             <td className="px-4 py-3">{u.branch ? branchName[u.branch] : 'Todas'}</td>
-            <td className="px-4 py-3 text-center">{u.role === 'owner' ? 'Sin límite' : `Hasta ${u.maxDiscountPct}%`}</td>
+            <td className="px-4 py-3 text-center">{u.role === 'owner' ? 'Sin límite' : u.role === 'accountant' ? 'No vende' : `Hasta ${u.maxDiscountPct}%`}</td>
             <td className="px-4 py-3">{u.active ? <Badge tone="ok">Activo</Badge> : <Badge tone="gray">Bloqueado</Badge>}</td>
             <td className="px-4 py-3 text-right">
               <Button size="sm" variant="ghost" icon={<KeyRound className="size-4" />} onClick={() => setEditing({ ...u })}>
@@ -261,13 +265,29 @@ function UsersTab() {
             setEditing(null)
             setCreating(false)
           }}
-          onSave={async (patch, pin) => {
-            if (editing) await api.updateUser(editing.id, { ...patch, ...(pin ? { pin } : {}) }, user!.id)
-            else await api.createUser({ name: patch.name ?? '', role: patch.role ?? 'seller', branch: patch.branch ?? 'armenia', maxDiscountPct: patch.maxDiscountPct ?? 5, pin }, user!.id)
-            toast.success(editing ? 'Usuario actualizado' : 'Usuario creado')
-            setEditing(null)
-            setCreating(false)
-            refresh()
+          onSave={async (patch, pin, password) => {
+            try {
+              if (editing) await api.updateUser(editing.id, { ...patch, ...(pin ? { pin } : {}), ...(password ? { password } : {}) }, user!.id)
+              else
+                await api.createUser(
+                  {
+                    name: patch.name ?? '',
+                    role: patch.role ?? 'seller',
+                    branch: patch.role === 'seller' ? (patch.branch ?? 'armenia') : null,
+                    maxDiscountPct: patch.maxDiscountPct ?? 5,
+                    pin,
+                    email: patch.email || undefined,
+                    password: password || undefined,
+                  },
+                  user!.id,
+                )
+              toast.success(editing ? 'Usuario actualizado' : 'Usuario creado')
+              setEditing(null)
+              setCreating(false)
+              refresh()
+            } catch (e) {
+              toast.error((e as Error).message)
+            }
           }}
         />
       )}
@@ -275,9 +295,10 @@ function UsersTab() {
   )
 }
 
-function UserModal({ initial, onClose, onSave }: { initial: User | null; onClose: () => void; onSave: (p: Partial<User>, pin?: string) => Promise<void> }) {
+function UserModal({ initial, onClose, onSave }: { initial: User | null; onClose: () => void; onSave: (p: Partial<User>, pin?: string, password?: string) => Promise<void> }) {
   const [u, setU] = useState<Partial<User>>(initial ?? { name: '', role: 'seller', branch: 'armenia', maxDiscountPct: 5, active: true })
   const [pin, setPin] = useState('')
+  const [password, setPassword] = useState('')
   const [saving, setSaving] = useState(false)
   return (
     <Modal
@@ -289,10 +310,16 @@ function UserModal({ initial, onClose, onSave }: { initial: User | null; onClose
         <Button
           icon={<Save className="size-4" />}
           loading={saving}
-          disabled={!u.name || (pin.length > 0 && pin.length < 4) || (!initial && pin.length < 4)}
+          disabled={
+            !u.name ||
+            (pin.length > 0 && pin.length < 4) ||
+            (!initial && pin.length < 4) ||
+            (!!password && password.length < 8) ||
+            (!initial && u.role === 'accountant' && (!u.email || password.length < 8))
+          }
           onClick={async () => {
             setSaving(true)
-            await onSave(u, pin || undefined)
+            await onSave(u, pin || undefined, password || undefined)
             setSaving(false)
           }}
         >
@@ -302,16 +329,24 @@ function UserModal({ initial, onClose, onSave }: { initial: User | null; onClose
     >
       <div className="space-y-3">
         <Input label="Nombre" value={u.name ?? ''} onChange={e => setU({ ...u, name: e.target.value })} />
-        <Select<'owner' | 'seller'>
+        <Select<Role>
           label="Rol"
           value={u.role ?? 'seller'}
-          onChange={role => setU({ ...u, role, branch: role === 'owner' ? null : (u.branch ?? 'armenia') })}
+          onChange={role => setU({ ...u, role, branch: role === 'seller' ? (u.branch ?? 'armenia') : null })}
           options={[
             { value: 'seller', label: 'Vendedora', hint: 'Solo su sede; sin costos, compras ni auditoría' },
+            { value: 'accountant', label: 'Contadora', hint: 'Contabilidad, compras, proveedores, cuentas y su caja; no vende' },
             { value: 'owner', label: 'Dueña / administradora', hint: 'Todo el negocio' },
           ]}
         />
-        {u.role !== 'owner' && (
+        {u.role === 'accountant' && (
+          <div className="space-y-3 rounded-xl bg-lila-50 p-3">
+            <p className="text-xs text-ink-soft">La contadora entra desde su propio computador con su correo y contraseña.</p>
+            <Input label="Correo" type="email" value={u.email ?? ''} onChange={e => setU({ ...u, email: e.target.value })} disabled={!!initial} />
+            <Input label={initial ? 'Nueva contraseña (vacío = no cambiar)' : 'Contraseña (8 o más caracteres)'} type="password" value={password} onChange={e => setPassword(e.target.value)} />
+          </div>
+        )}
+        {u.role === 'seller' && (
           <>
             <Select<BranchId> label="Sede" value={u.branch ?? 'armenia'} onChange={branch => setU({ ...u, branch })} options={staticData.branches.map(b => ({ value: b.id, label: b.name }))} />
             <Input
@@ -418,14 +453,21 @@ function InvoicingTab() {
     refresh()
   }
   const used = 6400 - 6100 + 1010 - 960
+  const [editing, setEditing] = useState(false)
   return (
     <div className="grid gap-4 lg:grid-cols-2">
+      {editing && <InvoicingModal onClose={() => setEditing(false)} onSave={async patch => (await set(patch), setEditing(false))} />}
       <Card className="space-y-3 p-5">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="font-extrabold">Conexión con la DIAN</div>
+          <Button size="sm" variant="secondary" onClick={() => setEditing(true)}>
+            Editar datos
+          </Button>
           {inv.environment === 'habilitacion' ? <Badge tone="warn">Ambiente de pruebas (habilitación)</Badge> : <Badge tone="ok">Producción</Badge>}
         </div>
-        <dl className="grid grid-cols-[180px_1fr] gap-y-2 text-sm">
+        <dl className="grid grid-cols-[minmax(0,180px)_1fr] gap-x-3 gap-y-2 text-sm">
+          <dt className="text-ink-soft">Empresa</dt>
+          <dd className="font-semibold">{inv.companyName ? `${inv.companyName} · NIT ${inv.nit}` : 'Sin configurar'}</dd>
           <dt className="text-ink-soft">Proveedor tecnológico</dt>
           <dd className="font-semibold">{inv.provider}</dd>
           <dt className="text-ink-soft">Resolución de numeración</dt>
@@ -435,7 +477,7 @@ function InvoicingTab() {
             {inv.rangeFrom.toLocaleString('es-CO')} a {inv.rangeTo.toLocaleString('es-CO')}
           </dd>
           <dt className="text-ink-soft">Vigente hasta</dt>
-          <dd className="font-semibold">{dateOnly(inv.validUntil)}</dd>
+          <dd className="font-semibold">{inv.validUntil ? dateOnly(inv.validUntil) : '—'}</dd>
           <dt className="text-ink-soft">Prefijo tiquete POS</dt>
           <dd className="font-semibold">{inv.posPrefix}</dd>
           <dt className="text-ink-soft">Prefijo factura</dt>
@@ -481,6 +523,145 @@ function InvoicingTab() {
         <p className="rounded-xl bg-lila-50 p-3 text-xs">
           La conexión usa la API del proveedor: el sistema le envía la venta y el proveedor firma, valida con la DIAN y devuelve el documento. La resolución sigue siendo de Lila Store.
         </p>
+      </Card>
+    </div>
+  )
+}
+
+/** Legal data and the numbering range the accountant gets from the DIAN (MUISCA, formato 1876). */
+function InvoicingModal({ onClose, onSave }: { onClose: () => void; onSave: (p: Partial<typeof staticData.invoicing>) => Promise<void> }) {
+  const inv = staticData.invoicing
+  const [f, setF] = useState({
+    companyName: inv.companyName ?? '',
+    nit: inv.nit ?? '',
+    taxRegime: inv.taxRegime ?? 'Responsable de IVA',
+    provider: inv.provider,
+    resolution: inv.resolution,
+    fePrefix: inv.fePrefix,
+    posPrefix: inv.posPrefix,
+    contingencyPrefix: inv.contingencyPrefix ?? '',
+    rangeFrom: String(inv.rangeFrom),
+    rangeTo: String(inv.rangeTo),
+    validUntil: inv.validUntil ? inv.validUntil.slice(0, 10) : '',
+    technicalKey: inv.technicalKey ?? '',
+  })
+  const [busy, setBusy] = useState(false)
+  const field = (key: keyof typeof f, label: string, extra: Record<string, unknown> = {}) => <Input label={label} value={f[key]} onChange={e => setF({ ...f, [key]: e.target.value })} {...extra} />
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Datos de facturación"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button
+            loading={busy}
+            onClick={async () => {
+              setBusy(true)
+              try {
+                await onSave({ ...f, rangeFrom: Number(f.rangeFrom) || 1, rangeTo: Number(f.rangeTo) || 1, validUntil: f.validUntil ? new Date(f.validUntil + 'T23:59:59-05:00').toISOString() : '' })
+              } catch (err) {
+                toast.error((err as Error).message)
+              } finally {
+                setBusy(false)
+              }
+            }}
+          >
+            Guardar
+          </Button>
+        </>
+      }
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        {field('companyName', 'Razón social')}
+        {field('nit', 'NIT con dígito de verificación')}
+        {field('taxRegime', 'Régimen')}
+        {field('provider', 'Proveedor tecnológico')}
+        {field('resolution', 'Número de resolución (formato 1876)')}
+        {field('validUntil', 'Vigente hasta', { type: 'date' })}
+        {field('fePrefix', 'Prefijo factura')}
+        {field('posPrefix', 'Prefijo POS electrónico')}
+        {field('rangeFrom', 'Rango desde', { inputMode: 'numeric' })}
+        {field('rangeTo', 'Rango hasta', { inputMode: 'numeric' })}
+        {field('contingencyPrefix', 'Prefijo de contingencia')}
+        {field('technicalKey', 'Clave técnica')}
+      </div>
+      <p className="mt-3 text-xs text-ink-soft">Estos datos los entrega la contadora cuando la DIAN autoriza la numeración. Salen impresos en cada factura.</p>
+    </Modal>
+  )
+}
+
+/** The WhatsApp message that goes with every quote. Diana writes it in her own words. */
+function QuoteMessageTab() {
+  const { user } = useCurrentUser()
+  const refresh = useRefresh()
+  const [text, setText] = useState(staticData.invoicing.quoteMessage?.trim() ? staticData.invoicing.quoteMessage : DEFAULT_QUOTE_MESSAGE)
+  const [saving, setSaving] = useState(false)
+  const ref = useRef<HTMLTextAreaElement>(null)
+  const insert = (key: string) => {
+    const el = ref.current
+    const token = `{${key}}`
+    if (!el) return setText(t => t + token)
+    const start = el.selectionStart
+    setText(t => t.slice(0, start) + token + t.slice(el.selectionEnd))
+    requestAnimationFrame(() => {
+      el.focus()
+      el.setSelectionRange(start + token.length, start + token.length)
+    })
+  }
+  const preview = fillQuoteMessage(text, {
+    cliente: 'Laura',
+    numero: 'COT-0042',
+    productos: '• 2 × Base líquida Mate · Tono 120 — $96.000\n• 1 × Labial hidratante · Rosa — $32.000',
+    total: '$128.000',
+    vigencia: '20 de diciembre',
+    tienda: staticData.invoicing.companyName || 'Lila Store',
+  })
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <Card className="space-y-3 p-5">
+        <div className="font-extrabold">Mensaje que se envía con la cotización</div>
+        <p className="text-sm text-ink-soft">Escríbelo como le hablas a tus clientes. Toca un dato para ponerlo donde está el cursor: el sistema lo llena solo en cada cotización.</p>
+        <div className="flex flex-wrap gap-1.5">
+          {quoteMessageFields.map(f => (
+            <button key={f.key} type="button" onClick={() => insert(f.key)} className="rounded-lg bg-lila-50 px-2.5 py-1 text-xs font-bold text-lila-700 hover:bg-lila-100 cursor-pointer">
+              {f.label}
+            </button>
+          ))}
+        </div>
+        <textarea ref={ref} value={text} onChange={e => setText(e.target.value)} rows={14} className="w-full rounded-xl border border-line p-3 text-sm outline-none focus:border-lila-400" />
+        <div className="flex flex-wrap gap-2">
+          <Button
+            icon={<Save className="size-4" />}
+            loading={saving}
+            onClick={async () => {
+              setSaving(true)
+              try {
+                await api.updateInvoicing({ quoteMessage: text }, user!.id)
+                toast.success('Mensaje guardado')
+                refresh()
+              } catch (e) {
+                toast.error((e as Error).message)
+              } finally {
+                setSaving(false)
+              }
+            }}
+          >
+            Guardar mensaje
+          </Button>
+          <Button variant="ghost" onClick={() => setText(DEFAULT_QUOTE_MESSAGE)}>
+            Volver al mensaje sugerido
+          </Button>
+        </div>
+      </Card>
+      <Card className="p-5">
+        <div className="mb-3 font-extrabold">Así lo ve el cliente en WhatsApp</div>
+        <div className="rounded-2xl bg-[#e7f7e3] p-4">
+          <div className="ml-auto max-w-md whitespace-pre-wrap rounded-2xl rounded-tr-sm bg-white p-3 text-sm shadow-sm">{preview}</div>
+        </div>
       </Card>
     </div>
   )

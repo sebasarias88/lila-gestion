@@ -1,7 +1,22 @@
 import { useMemo } from 'react'
 import { create } from 'zustand'
 import { buildJournal, usePuc, type JournalEntry } from '@/lib/accounting'
-import { useCollections, useCreditMovements, useCustomers, useExpenses, useProducts, usePurchases, useReceivables, useSales } from '@/lib/queries'
+import { staticData } from '@/lib/backend'
+import {
+  useCashSessions,
+  useCollections,
+  useCreditMovements,
+  useCustomers,
+  useExpenses,
+  useMoneyMoves,
+  useProducts,
+  usePurchases,
+  useReceivables,
+  useSales,
+  useSettlements,
+  useSupplierPayments,
+  useSuppliers,
+} from '@/lib/queries'
 
 /**
  * "Solo documentos electrónicos": the accountant's view of only what was transmitted to the DIAN.
@@ -26,8 +41,13 @@ export function useBooks() {
   const collections = useCollections()
   const customers = useCustomers()
   const products = useProducts()
-  const puc = usePuc()
-  const all = [sales, purchases, expenses, receivables, credit, collections, customers, products]
+  const suppliers = useSuppliers()
+  const supplierPayments = useSupplierPayments()
+  const moneyMoves = useMoneyMoves()
+  const settlements = useSettlements()
+  const sessions = useCashSessions()
+  const puc = usePuc(staticData.accounts)
+  const all = [sales, purchases, expenses, receivables, credit, collections, customers, products, suppliers, supplierPayments, moneyMoves, settlements, sessions]
   const loading = all.some(q => q.isLoading)
   const electronicOnly = useBookScope(s => s.electronicOnly)
 
@@ -61,9 +81,16 @@ export function useBooks() {
       collections: collections.data ?? [],
       customers: customers.data ?? [],
       products: products.data ?? [],
+      suppliers: suppliers.data ?? [],
+      supplierPayments: supplierPayments.data ?? [],
+      moneyMoves: moneyMoves.data ?? [],
+      settlements: settlements.data ?? [],
+      cashSessions: sessions.data ?? [],
+      paymentMethods: staticData.paymentMethods,
+      accounts: staticData.accounts,
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, scoped, purchases.data, expenses.data, collections.data, customers.data, products.data])
+  }, [loading, scoped, purchases.data, expenses.data, collections.data, customers.data, products.data, suppliers.data, supplierPayments.data, moneyMoves.data, settlements.data, sessions.data])
 
   return {
     loading,
@@ -76,5 +103,12 @@ export function useBooks() {
     expenses: expenses.data ?? [],
     receivables: scoped.receivables,
     customers: customers.data ?? [],
+    suppliers: suppliers.data ?? [],
+    supplierPayments: supplierPayments.data ?? [],
+    moneyMoves: moneyMoves.data ?? [],
+    settlements: settlements.data ?? [],
+    sessions: sessions.data ?? [],
+    collections: collections.data ?? [],
+    credit: scoped.credit,
   }
 }

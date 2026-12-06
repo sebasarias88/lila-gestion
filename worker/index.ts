@@ -1,4 +1,6 @@
 import { assistant } from './assistant/handler'
+import { authRoute, getSession } from './engine/auth'
+import { rpc } from './engine/rpc'
 import type { Env } from './env'
 import { errorResponse, json } from './http'
 import { telegramChats, telegramSend, telegramStatus } from './telegram'
@@ -13,6 +15,10 @@ export default {
     const method = request.method
     try {
       if (pathname === '/api/health') return json({ ok: true, time: new Date().toISOString() })
+      if (pathname.startsWith('/api/auth/')) return await authRoute(request, env, pathname.slice('/api/auth/'.length))
+      if (pathname.startsWith('/api/rpc/')) return await rpc(request, env, pathname.slice('/api/rpc/'.length))
+      // In the real system (with a database) the assistant and Telegram need a signed-in device.
+      if (env.DB && (pathname === '/api/assistant' || pathname.startsWith('/api/telegram/')) && !(await getSession(request, env))) return errorResponse(401, 'Sesión cerrada')
       if (pathname === '/api/assistant' && method === 'POST') return await assistant(request, env)
       if (pathname === '/api/telegram/status' && method === 'GET') return telegramStatus(env)
       if (pathname === '/api/telegram/chats' && method === 'POST') return await telegramChats(request, env)

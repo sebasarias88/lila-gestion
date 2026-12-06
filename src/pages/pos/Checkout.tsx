@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
 import { CheckCircle2, CloudOff, Loader2, MessageCircle, Plus, Printer, Trash2 } from 'lucide-react'
-import { api, staticData } from '@/lib/mock/db'
-import { qk, useAction } from '@/lib/queries'
+import { api, staticData } from '@/lib/backend'
+import { qk, useAction, useCustomerCredit, useSuppliers } from '@/lib/queries'
 import { useCart, useCurrentUser } from '@/lib/session'
 import { cartTotals, surchargeFor } from '@/lib/pricing'
 import { useOnline } from '@/lib/online'
@@ -12,7 +12,7 @@ import { Badge, Button, Modal, MoneyInput, Select } from '@/components/ui'
 import { Ticket } from '@/components/Ticket'
 import { openExternal, printPage } from '@/lib/external'
 
-type Draft = { key: string; methodId: string; amount: number }
+type Draft = { key: string; methodId: string; amount: number; supplierId?: string }
 
 export function Checkout({ open, onClose, lines, docType, customer }: { open: boolean; onClose: () => void; lines: SaleLine[]; docType: DocType; customer: Customer | null }) {
   const { user, branch } = useCurrentUser()
@@ -22,7 +22,10 @@ export function Checkout({ open, onClose, lines, docType, customer }: { open: bo
   const [drafts, setDrafts] = useState<Draft[]>([])
   const [received, setReceived] = useState(0)
   const [done, setDone] = useState<Sale | null>(null)
-  const create = useAction(api.createSale, [qk.sales, qk.products, qk.receivables, qk.credit, qk.audit])
+  const create = useAction(api.createSale, [qk.sales, qk.products, qk.receivables, qk.credit, qk.audit, qk.purchases, qk.supplierPayments])
+  const suppliers = useSuppliers()
+  const credit = useCustomerCredit(open ? (customer?.id ?? null) : null)
+  const inFavor = Math.max(0, -(credit.data?.balance ?? 0))
 
   // Reset only when the modal opens: after paying, the cart is cleared and the
   // receipt must stay on screen.
@@ -35,17 +38,25 @@ export function Checkout({ open, onClose, lines, docType, customer }: { open: bo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
-  const methods = staticData.paymentMethods.filter(m => m.kind !== 'fiado' || customer)
+  const methods = staticData.paymentMethods.filter(m => (m.kind !== 'fiado' || customer) && (m.id !== 'saldo' || inFavor > 0))
   const payments: Payment[] = drafts.map(d => {
     const m = staticData.paymentMethods.find(x => x.id === d.methodId)!
-    return { methodId: d.methodId, accountId: m.accountId ?? `caja-${branch}`, amount: d.amount, surcharge: surchargeFor(m, d.amount, cart.priceList) }
+    const noAccount = m.kind === 'fiado' || m.kind === 'entidad' || m.id === 'proveedor'
+    return {
+      methodId: d.methodId,
+      accountId: noAccount ? (m.accountId ?? null) : (m.accountId ?? `caja-${branch}`),
+      amount: d.amount,
+      surcharge: surchargeFor(m, d.amount, cart.priceList),
+      ...(m.id === 'proveedor' && d.supplierId ? { supplierId: d.supplierId } : {}),
+    }
   })
   const covered = drafts.reduce((a, d) => a + d.amount, 0)
   const remaining = total - covered
   const surchargeTotal = payments.reduce((a, p) => a + p.surcharge, 0)
   const cashDue = payments.filter(p => p.methodId === 'efectivo').reduce((a, p) => a + p.amount + p.surcharge, 0)
   const change = received - cashDue
-  const canPay = remaining === 0 && drafts.every(d => d.amount > 0) && (cashDue === 0 || received >= cashDue)
+  const saldoUsed = drafts.filter(d => d.methodId === 'saldo').reduce((a, d) => a + d.amount, 0)
+  const canPay = remaining === 0 && drafts.every(d => d.amount > 0 && (d.methodId !== 'proveedor' || d.supplierId)) && saldoUsed <= inFavor && (cashDue === 0 || received >= cashDue)
 
   /** Split payment: the new method takes what is missing, or half of the last line. */
   const addMethod = () =>
@@ -62,18 +73,24 @@ export function Checkout({ open, onClose, lines, docType, customer }: { open: bo
   }, [cashDue])
 
   const confirm = async () => {
-    const sale = await create.mutateAsync({
-      id: uid(), // generated on the device: a retried sale can never be saved twice
-      docType,
-      priceList: cart.priceList,
-      branch,
-      sellerId: user!.id,
-      customerId: customer?.id ?? null,
-      lines,
-      payments,
-      online,
-      quoteId: cart.quoteId ?? undefined,
-    })
+    let sale: Sale
+    try {
+      sale = await create.mutateAsync({
+        id: uid(), // generated on the device: a retried sale can never be saved twice
+        docType,
+        priceList: cart.priceList,
+        branch,
+        sellerId: user!.id,
+        customerId: customer?.id ?? null,
+        lines,
+        payments,
+        online,
+        quoteId: cart.quoteId ?? undefined,
+      })
+    } catch (e) {
+      toast.error((e as Error).message)
+      return
+    }
     setDone(sale)
     cart.clear()
     if (payments.some(p => staticData.paymentMethods.find(m => m.id === p.methodId)?.opensDrawer)) toast('Cajón abierto', { icon: '🗄️', duration: 1500 })
@@ -97,7 +114,9 @@ export function Checkout({ open, onClose, lines, docType, customer }: { open: bo
                 <CheckCircle2 className="mt-0.5 size-6 shrink-0" />
                 <div>
                   <div className="font-extrabold">Aceptada por la DIAN</div>
-                  <div className="text-sm">{docTypeName[done.docType]} {done.number}</div>
+                  <div className="text-sm">
+                    {docTypeName[done.docType]} {done.number}
+                  </div>
                 </div>
               </div>
             ) : (
@@ -123,7 +142,11 @@ export function Checkout({ open, onClose, lines, docType, customer }: { open: bo
                 <Button
                   variant="secondary"
                   icon={<MessageCircle className="size-4" />}
-                  onClick={() => openExternal(`https://wa.me/57${customer.phone}?text=${encodeURIComponent(`Hola ${customer.name}, gracias por tu compra en Lila Store 💜. Tu ${done.docType === 'pos' ? 'tiquete' : 'factura'} ${done.number} por ${money(done.total)} llegó también a tu correo.`)}`)}
+                  onClick={() =>
+                    openExternal(
+                      `https://wa.me/57${customer.phone}?text=${encodeURIComponent(`Hola ${customer.name}, gracias por tu compra en Lila Store 💜. Tu ${done.docType === 'pos' ? 'tiquete' : 'factura'} ${done.number} por ${money(done.total)} llegó también a tu correo.`)}`,
+                    )
+                  }
                 >
                   Enviar por WhatsApp
                 </Button>
@@ -185,7 +208,11 @@ export function Checkout({ open, onClose, lines, docType, customer }: { open: bo
                   options={methods.map(mm => ({
                     value: mm.id,
                     label: mm.name,
-                    hint: [cart.priceList === 'distribuidor' && mm.surchargeWholesalePct ? `Recargo ${mm.surchargeWholesalePct}%` : '', mm.kind === 'entidad' && mm.payoutDays ? `Paga a ${mm.payoutDays} días` : '', mm.kind === 'fiado' ? 'Queda en la cuenta del cliente' : '']
+                    hint: [
+                      cart.priceList === 'distribuidor' && mm.surchargeWholesalePct ? `Recargo ${mm.surchargeWholesalePct}%` : '',
+                      mm.kind === 'entidad' && mm.payoutDays ? `Paga a ${mm.payoutDays} días` : '',
+                      mm.kind === 'fiado' ? 'Queda en la cuenta del cliente' : '',
+                    ]
                       .filter(Boolean)
                       .join(' · '),
                   }))}
@@ -199,10 +226,31 @@ export function Checkout({ open, onClose, lines, docType, customer }: { open: bo
                 >
                   <Trash2 className="size-4" />
                 </button>
+                {m.id === 'proveedor' && (
+                  <div className="col-span-3">
+                    <Select
+                      label="¿A qué proveedor le consignó el cliente?"
+                      value={d.supplierId ?? null}
+                      onChange={v => setDrafts(ds => ds.map(x => (x.key === d.key ? { ...x, supplierId: v } : x)))}
+                      options={(suppliers.data ?? []).map(x => ({ value: x.id, label: x.name }))}
+                      placeholder="Elige el proveedor"
+                    />
+                    <p className="mt-1 text-xs text-ink-soft">La plata no entra a Lila: baja lo que se le debe a ese proveedor.</p>
+                  </div>
+                )}
+                {m.id === 'saldo' && (
+                  <div className={`col-span-3 text-xs ${d.amount > inFavor ? 'font-bold text-bad' : 'text-ink-soft'}`}>
+                    {customer?.name} tiene {money(inFavor)} de saldo a favor.
+                  </div>
+                )}
                 {(p.surcharge > 0 || m.kind === 'entidad') && (
                   <div className="col-span-3 text-xs text-ink-soft">
                     {p.surcharge > 0 && <span className="font-semibold text-lila-700">+ recargo {money(p.surcharge)} · </span>}
-                    {m.kind === 'entidad' && m.commissionPct > 0 && <>Queda como cuenta por cobrar a {m.name}: pago estimado en {m.payoutDays} días, descontando comisión.</>}
+                    {m.kind === 'entidad' && m.commissionPct > 0 && (
+                      <>
+                        Queda como cuenta por cobrar a {m.name}: pago estimado en {m.payoutDays} días, descontando comisión.
+                      </>
+                    )}
                   </div>
                 )}
               </div>

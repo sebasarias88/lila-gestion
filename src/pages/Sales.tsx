@@ -1,14 +1,16 @@
 import { useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
-import { CloudOff, Eye, ReceiptText, Undo2 } from 'lucide-react'
-import { api, staticData } from '@/lib/mock/db'
-import { qk, useAction, useCustomers, useSales } from '@/lib/queries'
+import { CloudOff, Eye, FileSearch, ReceiptText, RefreshCw, Undo2 } from 'lucide-react'
+import { api, staticData } from '@/lib/backend'
+import { qk, moneyKeys, useAction, useCustomers, useSales } from '@/lib/queries'
 import { useCurrentUser } from '@/lib/session'
 import { branchName, dateTime, money } from '@/lib/format'
-import type { Sale } from '@/lib/types'
-import { Badge, Button, Card, Empty, Input, Modal, PageHeader, Segmented, SkeletonRows, Table } from '@/components/ui'
+import type { RefundMethod, Sale } from '@/lib/types'
+import { Badge, Button, Card, Empty, Input, Modal, PageHeader, Segmented, Select, SkeletonRows, Table } from '@/components/ui'
 import { PinDialog } from '@/components/PinDialog'
 import { Ticket } from '@/components/Ticket'
+import { ScanButton } from '@/components/CameraScanner'
+import { accountOptions } from './Suppliers'
 
 const methodName = (id: string) => staticData.paymentMethods.find(m => m.id === id)?.name ?? id
 
@@ -20,6 +22,8 @@ export function SalesPage() {
   const [q, setQ] = useState('')
   const [view, setView] = useState<Sale | null>(null)
   const [ret, setRet] = useState<Sale | null>(null)
+  const [finding, setFinding] = useState(false)
+  const resend = useAction((v: { saleId: string; id: string }) => api.resendCreditNote(v.saleId, v.id), [qk.sales])
 
   const rows = useMemo(() => {
     const term = q.trim().toLowerCase()
@@ -37,16 +41,21 @@ export function SalesPage() {
         title="Ventas"
         subtitle="Cada venta con su documento DIAN. Nada se borra: las anulaciones y devoluciones generan nota crédito."
         actions={
-          isOwner && (
-            <Segmented
-              value={scope}
-              onChange={setScope}
-              options={[
-                { value: 'branch', label: `Sede ${branchName[branch]}` },
-                { value: 'all', label: 'Todas las sedes' },
-              ]}
-            />
-          )
+          <>
+            {isOwner && (
+              <Segmented
+                value={scope}
+                onChange={setScope}
+                options={[
+                  { value: 'branch', label: `Sede ${branchName[branch]}` },
+                  { value: 'all', label: 'Todas las sedes' },
+                ]}
+              />
+            )}
+            <Button icon={<FileSearch className="size-4" />} onClick={() => setFinding(true)}>
+              Devolución con factura
+            </Button>
+          </>
         }
       />
       {pending > 0 && (
@@ -120,29 +129,151 @@ export function SalesPage() {
                 <div className="text-ink-soft">
                   {dateTime(c.createdAt)} · {c.reason} · autorizó {staticData.users.find(u => u.id === c.approvedBy)?.name}
                 </div>
+                {c.refund && <div className="text-ink-soft">Dinero: {c.refund.map(r => `${refundLabel[r.method]} ${money(r.amount)}`).join(' + ')}</div>}
+                <div className="mt-1 flex items-center gap-2">
+                  {c.dianStatus === 'aceptada' ? (
+                    <Badge tone="ok">Aceptada por la DIAN</Badge>
+                  ) : c.dianStatus === 'no_aplica' ? (
+                    <Badge>No se envía</Badge>
+                  ) : c.dianStatus ? (
+                    <>
+                      <Badge tone="warn">{c.dianStatus === 'rechazada' ? 'Rechazada' : 'Pendiente de envío'}</Badge>
+                      <Button size="sm" variant="secondary" icon={<RefreshCw className="size-3.5" />} loading={resend.isPending} onClick={() => resend.mutate({ saleId: view.id, id: c.id })}>
+                        Reenviar
+                      </Button>
+                    </>
+                  ) : null}
+                  {c.dianMessage && <span className="text-xs text-ink-soft">{c.dianMessage}</span>}
+                </div>
               </div>
             ))}
           </div>
         )}
       </Modal>
       {ret && <ReturnFlow sale={ret} onClose={() => setRet(null)} />}
+      {finding && (
+        <FindInvoice
+          onClose={() => setFinding(false)}
+          onFound={s => {
+            setFinding(false)
+            setRet(s)
+          }}
+        />
+      )}
     </>
+  )
+}
+
+const refundLabel: Record<RefundMethod, string> = {
+  efectivo: 'Efectivo de la caja',
+  cuenta: 'Transferencia',
+  saldo: 'Saldo a favor',
+  fiado: 'Descuenta del crédito',
+  entidad: 'La entidad lo reversa',
+}
+
+/** The customer brings the invoice: type its number or scan the QR printed on it. */
+function FindInvoice({ onClose, onFound }: { onClose: () => void; onFound: (s: Sale) => void }) {
+  const [code, setCode] = useState('')
+  const [busy, setBusy] = useState(false)
+  const find = async (raw: string) => {
+    // The DIAN QR is a link with the CUFE (documentkey=…); a barcode reader types the number.
+    const text = raw.trim()
+    const cufe = /documentkey=([0-9a-f]{40,})/i.exec(text)?.[1] ?? /CUFE[:=]\s*([0-9a-f]{40,})/i.exec(text)?.[1]
+    const value = cufe ?? text
+    if (!value) return
+    setBusy(true)
+    try {
+      const sale = await api.findSale(value)
+      if (!sale) toast.error('No encontramos esa factura. Revisa el número (con el prefijo, ej. LG1234).')
+      else if (sale.status === 'anulada') toast.error(`${sale.number} ya está anulada por completo`)
+      else onFound(sale)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Devolución con factura"
+      size="sm"
+      footer={
+        <Button loading={busy} disabled={!code.trim()} onClick={() => find(code)}>
+          Buscar
+        </Button>
+      }
+    >
+      <p className="mb-3 text-sm text-ink-soft">Escribe el número de la factura o tiquete (ej. LG1234) o escanea el código QR que trae impreso.</p>
+      <div className="flex items-end gap-2">
+        <Input className="flex-1" label="Número de la factura" value={code} onChange={e => setCode(e.target.value.toUpperCase())} onKeyDown={e => e.key === 'Enter' && find(code)} autoFocus />
+        <ScanButton
+          className="h-10"
+          onCode={c => {
+            setCode(c)
+            find(c)
+          }}
+        />
+      </div>
+    </Modal>
   )
 }
 
 /** One button for the whole process: credit note, stock back, cash reversed, audit entry. */
 function ReturnFlow({ sale, onClose }: { sale: Sale; onClose: () => void }) {
-  const { user } = useCurrentUser()
+  const { user, branch, isOwner } = useCurrentUser()
   const alreadyReturned = (variantId: string) =>
     sale.creditNotes
       .flatMap(c => c.lines)
       .filter(l => l.variantId === variantId)
       .reduce((a, l) => a + l.qty, 0)
-  const [qty, setQty] = useState<Record<string, number>>(() => Object.fromEntries(sale.lines.map(l => [l.variantId, l.qty - alreadyReturned(l.variantId)])))
+  const [qty, setQty] = useState<Record<string, number>>(() => Object.fromEntries(sale.lines.map(l => [l.variantId, sale.lines.length === 1 ? l.qty - alreadyReturned(l.variantId) : 0])))
   const [reason, setReason] = useState('')
   const [pin, setPin] = useState(false)
-  const action = useAction(api.returnSale, [qk.sales, qk.products, qk.audit, qk.receivables])
+  const customers = useCustomers()
+  const action = useAction(api.returnSale, [...moneyKeys, qk.products, qk.customers])
   const amount = sale.lines.reduce((a, l) => a + l.unitPrice * (qty[l.variantId] ?? 0), 0)
+  const kinds = sale.payments.map(p => (p.methodId === 'efectivo' ? 'efectivo' : staticData.paymentMethods.find(m => m.id === p.methodId)?.kind))
+  const options: { value: RefundMethod; label: string }[] = [
+    { value: 'efectivo', label: 'Efectivo de la caja' },
+    { value: 'cuenta', label: 'Transferencia' },
+    { value: 'saldo', label: 'Saldo a favor (cambio)' },
+    ...(kinds.includes('fiado') ? [{ value: 'fiado' as const, label: 'Descontar del crédito' }] : []),
+    ...(kinds.includes('entidad') ? [{ value: 'entidad' as const, label: 'Addi / Sistecrédito lo reversa' }] : []),
+  ]
+  const [method, setMethod] = useState<RefundMethod>(kinds.includes('fiado') ? 'fiado' : kinds.includes('entidad') ? 'entidad' : kinds[0] === 'efectivo' ? 'efectivo' : 'cuenta')
+  const [accountId, setAccountId] = useState<string | null>(sale.payments.find(p => p.accountId)?.accountId ?? null)
+  const [customerId, setCustomerId] = useState<string | null>(sale.customerId)
+  const missing =
+    amount <= 0
+      ? 'Elige qué se devuelve'
+      : reason.trim().length < 4
+        ? 'Escribe el motivo'
+        : method === 'cuenta' && !accountId
+          ? 'Elige la cuenta'
+          : method === 'saldo' && !customerId
+            ? 'Elige el cliente que queda con el saldo'
+            : null
+  const run = async (approvedBy: string) => {
+    try {
+      const nc = await action.mutateAsync({
+        saleId: sale.id,
+        lines: Object.entries(qty)
+          .filter(([, n]) => n > 0)
+          .map(([variantId, n]) => ({ variantId, qty: n })),
+        reason,
+        approvedBy,
+        userId: user!.id,
+        branch,
+        refund: [{ method, amount, accountId: method === 'cuenta' ? (accountId ?? undefined) : undefined }],
+        customerId,
+      })
+      toast.success(`Nota crédito ${nc} generada. ${method === 'saldo' ? 'El cliente queda con saldo a favor para el cambio.' : 'Inventario y dinero actualizados.'}`)
+      onClose()
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
+  }
 
   return (
     <>
@@ -156,7 +287,8 @@ function ReturnFlow({ sale, onClose }: { sale: Sale; onClose: () => void }) {
             <Button variant="secondary" onClick={onClose}>
               Cancelar
             </Button>
-            <Button variant="danger" disabled={amount <= 0 || reason.trim().length < 4} loading={action.isPending} onClick={() => setPin(true)}>
+            {missing && <span className="mr-auto self-center text-sm text-ink-soft">{missing}</span>}
+            <Button variant="danger" disabled={!!missing} loading={action.isPending} onClick={() => (isOwner ? run(user!.id) : setPin(true))}>
               Generar nota crédito por {money(amount)}
             </Button>
           </>
@@ -190,26 +322,43 @@ function ReturnFlow({ sale, onClose }: { sale: Sale; onClose: () => void }) {
           })}
         </div>
         <div className="mt-4">
-          <Input label="Motivo" placeholder="Ej: producto defectuoso, error de digitación…" value={reason} onChange={e => setReason(e.target.value)} />
+          <Input label="Motivo" placeholder="Ej: producto defectuoso, cambio de tono, error de digitación…" value={reason} onChange={e => setReason(e.target.value)} />
         </div>
+        <div className="mt-4">
+          <span className="mb-1 block text-xs font-bold text-ink-soft">¿Cómo se le devuelve el dinero?</span>
+          <Segmented value={method} onChange={setMethod} options={options} />
+          {method === 'efectivo' && <p className="mt-2 text-xs text-ink-soft">Sale de la caja de {branchName[branch]} y aparece en el cierre.</p>}
+          {method === 'cuenta' && (
+            <Select className="mt-2" label="¿Desde qué cuenta se transfiere?" value={accountId} onChange={setAccountId} options={accountOptions(a => a.type !== 'tarjeta' && a.type !== 'caja')} />
+          )}
+          {method === 'saldo' && (
+            <div className="mt-2">
+              {!sale.customerId && (
+                <Select
+                  label="Cliente que queda con el saldo"
+                  value={customerId}
+                  onChange={setCustomerId}
+                  options={(customers.data ?? []).map(c => ({ value: c.id, label: `${c.name} · ${c.docNumber}` }))}
+                  placeholder="Elige el cliente"
+                />
+              )}
+              <p className="mt-2 text-xs text-ink-soft">Para un cambio: el valor queda a favor del cliente y en la caja lo usa con el medio de pago “Saldo a favor del cliente”.</p>
+            </div>
+          )}
+          {method === 'fiado' && <p className="mt-2 text-xs text-ink-soft">Baja lo que el cliente debe de esta factura.</p>}
+          {method === 'entidad' && <p className="mt-2 text-xs text-ink-soft">Addi o Sistecrédito reversan el crédito del cliente: lo que te deben de esta venta baja en el cruce.</p>}
+        </div>
+        {sale.docType !== 'interna' && (
+          <p className="mt-4 rounded-xl bg-lila-50 p-3 text-xs text-ink-soft">La nota crédito electrónica se envía a la DIAN referenciando {sale.cufe ? 'el CUFE de esta factura' : 'esta factura'}.</p>
+        )}
       </Modal>
       <PinDialog
         open={pin}
         onClose={() => setPin(false)}
         action={`Nota crédito de ${money(amount)} sobre ${sale.number}`}
-        onApproved={async ownerId => {
+        onApproved={ownerId => {
           setPin(false)
-          const nc = await action.mutateAsync({
-            saleId: sale.id,
-            lines: Object.entries(qty)
-              .filter(([, n]) => n > 0)
-              .map(([variantId, n]) => ({ variantId, qty: n })),
-            reason,
-            approvedBy: ownerId,
-            userId: user!.id,
-          })
-          toast.success(`Nota crédito ${nc} aceptada por la DIAN. Inventario y caja actualizados.`)
-          onClose()
+          run(ownerId)
         }}
       />
     </>

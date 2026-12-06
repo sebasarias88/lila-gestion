@@ -1,6 +1,6 @@
 import { Outlet, createHashHistory, createRootRoute, createRoute, createRouter, redirect } from '@tanstack/react-router'
 import { useSession } from './lib/session'
-import { staticData } from './lib/mock/db'
+import { staticData } from './lib/backend'
 import { Shell } from './components/Shell'
 import { LoginPage } from './pages/Login'
 import { PosPage } from './pages/Pos'
@@ -25,6 +25,9 @@ import { SuggestionsPage } from './pages/Suggestions'
 import { BankPage } from './pages/Bank'
 import { PayrollPage } from './pages/Payroll'
 import { ImportAlegraPage } from './pages/ImportAlegra'
+import { SuppliersPage } from './pages/Suppliers'
+import { AccountsPage } from './pages/Accounts'
+import type { Role } from './lib/types'
 
 const currentUser = () => staticData.users.find(u => u.id === useSession.getState().userId) ?? null
 
@@ -48,48 +51,55 @@ const appRoute = createRoute({
   ),
 })
 
-const ownerOnly = () => {
-  if (currentUser()?.role !== 'owner') throw redirect({ to: '/caja' })
+const home = (role: Role | undefined) => (role === 'owner' ? '/panel' : role === 'accountant' ? '/contabilidad' : '/caja')
+const only = (roles: Role[]) => () => {
+  const role = currentUser()?.role
+  if (!role || !roles.includes(role)) throw redirect({ to: home(role) })
 }
+const O: Role[] = ['owner']
+const OS: Role[] = ['owner', 'seller']
+const OA: Role[] = ['owner', 'accountant']
 
 const indexRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/',
   beforeLoad: () => {
-    throw redirect({ to: currentUser()?.role === 'owner' ? '/panel' : '/caja' })
+    throw redirect({ to: home(currentUser()?.role) })
   },
 })
 
-const page = <P extends string>(path: P, component: () => React.ReactNode, owner = false) =>
-  createRoute({ getParentRoute: () => appRoute, path, component, beforeLoad: owner ? ownerOnly : undefined })
+const page = <P extends string>(path: P, component: () => React.ReactNode, roles?: Role[]) =>
+  createRoute({ getParentRoute: () => appRoute, path, component, beforeLoad: roles ? only(roles) : undefined })
 
 const routeTree = rootRoute.addChildren([
   loginRoute,
   publicQuoteRoute,
   appRoute.addChildren([
     indexRoute,
-    page('/panel', DashboardPage, true),
-    page('/caja', PosPage),
+    page('/panel', DashboardPage, O),
+    page('/caja', PosPage, OS),
     page('/ventas', SalesPage),
-    page('/cotizaciones', QuotesPage),
+    page('/cotizaciones', QuotesPage, OS),
     page('/inventario', InventoryPage),
-    page('/traslados', TransfersPage),
-    page('/compras', PurchasesPage, true),
+    page('/traslados', TransfersPage, OS),
+    page('/compras', PurchasesPage, OA),
+    page('/proveedores', SuppliersPage, OA),
+    page('/cuentas', AccountsPage, OA),
     page('/clientes', CustomersPage),
     page('/cierre', CashPage),
-    page('/por-cobrar', ReceivablesPage, true),
+    page('/por-cobrar', ReceivablesPage, OA),
     page('/gastos', ExpensesPage),
-    page('/auditoria', AuditPage, true),
-    page('/configuracion', SettingsPage, true),
-    page('/pedidos-web', WebOrdersPage),
-    page('/conteos', CountsPage),
-    page('/reportes', ReportsPage, true),
-    page('/impuestos', TaxesPage, true),
-    page('/contabilidad', AccountingPage, true),
-    page('/sugerido', SuggestionsPage, true),
-    page('/bancos', BankPage, true),
-    page('/nomina', PayrollPage, true),
-    page('/importar', ImportAlegraPage, true),
+    page('/auditoria', AuditPage, OA),
+    page('/configuracion', SettingsPage, O),
+    page('/pedidos-web', WebOrdersPage, OS),
+    page('/conteos', CountsPage, OS),
+    page('/reportes', ReportsPage, OA),
+    page('/impuestos', TaxesPage, OA),
+    page('/contabilidad', AccountingPage, OA),
+    page('/sugerido', SuggestionsPage, O),
+    page('/bancos', BankPage, OA),
+    page('/nomina', PayrollPage, OA),
+    page('/importar', ImportAlegraPage, O),
   ]),
 ])
 

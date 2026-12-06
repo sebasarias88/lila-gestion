@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { BarChart3, CheckCheck, Link2, Search, Send, Unplug } from 'lucide-react'
-import { api } from '@/lib/mock/db'
+import { api } from '@/lib/backend'
 import { Badge, Button, Sheet } from '@/components/ui'
 import { deliver, telegramApi, useNotifications } from './notifications'
 

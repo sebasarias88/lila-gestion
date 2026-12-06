@@ -7,8 +7,21 @@ import { dateOnly, daysFromNow, money, priceListName, taxOf } from '@/lib/format
 import type { Quote } from '@/lib/types'
 import { Badge, Button, Card, Empty, PageHeader, Skeleton, SkeletonRows } from '@/components/ui'
 import { openExternal, printPage } from '@/lib/external'
+import { staticData } from '@/lib/backend'
+import { fillQuoteMessage } from '@/lib/quoteMessage'
 
 const publicUrl = (q: Quote) => `${window.location.href.split('#')[0]}#/c/${q.id}`
+
+/** The message Diana wrote in Configuración, filled with this quote. The link to see and download it goes at the end. */
+export const quoteText = (q: Quote) =>
+  `${fillQuoteMessage(staticData.invoicing.quoteMessage, {
+    cliente: q.customerName.split(' ')[0] || 'cliente',
+    numero: q.number,
+    total: money(q.total),
+    vigencia: dateOnly(q.validUntil),
+    productos: q.lines.map(l => `• ${l.qty} × ${l.name} — ${money(l.unitPrice * l.qty)}`).join('\n'),
+    tienda: staticData.invoicing.companyName || 'Lila Store',
+  })}\n\n📄 Ver y descargar: ${publicUrl(q)}`
 
 export function QuotesPage() {
   const quotes = useQuotes()
@@ -24,8 +37,7 @@ export function QuotesPage() {
 
   const sendWhatsApp = (q: Quote) => {
     const phone = customers.data?.find(c => c.id === q.customerId)?.phone ?? ''
-    const text = `Hola ${q.customerName} 💜 Te comparto la cotización ${q.number} de Lila Store por ${money(q.total)}, válida hasta el ${dateOnly(q.validUntil)}. Puedes verla y descargarla aquí: ${publicUrl(q)}`
-    openExternal(`https://wa.me/${phone ? '57' + phone : ''}?text=${encodeURIComponent(text)}`)
+    openExternal(`https://wa.me/${phone ? '57' + phone : ''}?text=${encodeURIComponent(quoteText(q))}`)
   }
 
   return (

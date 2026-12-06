@@ -37,8 +37,15 @@ import type {
   SaleLine,
   ThirdPartyCollection,
   Transfer,
+  MoneyMove,
+  RefundMethod,
+  Settlement,
+  Supplier,
+  SupplierPayment,
 } from '../types'
 import { randomCufe, taxOf, uid } from '../format'
+import { cashAccountOf, cashSummaryOf } from '../ledger'
+import { DEFAULT_QUOTE_MESSAGE } from '../quoteMessage'
 
 type DB = {
   products: Product[]
@@ -65,10 +72,14 @@ type DB = {
   bankLines: BankLine[]
   employees: Employee[]
   payrollRuns: PayrollRun[]
-  seq: { pos: number; fe: number; nc: number; quote: number; transfer: number; count: number; int: number }
+  suppliers: Supplier[]
+  supplierPayments: SupplierPayment[]
+  moneyMoves: MoneyMove[]
+  settlements: Settlement[]
+  seq: { pos: number; fe: number; nc: number; quote: number; transfer: number; count: number; int: number; ce: number; move: number; settlement: number }
 }
 
-const KEY = 'lila-gestion-demo-v1'
+const KEY = 'lila-gestion-demo-v2'
 
 const fresh = (): DB =>
   structuredClone({
@@ -88,15 +99,22 @@ const fresh = (): DB =>
     drawerOpenings: seed.drawerOpenings,
     users: seed.users,
     accounts: seed.accounts,
-    paymentMethods: [...seed.paymentMethods, { id: 'wompi', name: 'Wompi (web)', kind: 'inmediato', surchargeWholesalePct: 0, commissionPct: 0, commissionPlusTax: false, payoutDays: 0, accountId: 'bancolombia', opensDrawer: false }],
+    paymentMethods: [
+      ...seed.paymentMethods,
+      { id: 'wompi', name: 'Wompi (web)', kind: 'inmediato', surchargeWholesalePct: 0, commissionPct: 0, commissionPlusTax: false, payoutDays: 0, accountId: 'bancolombia', opensDrawer: false },
+    ],
     branches: seed.branches,
-    invoicing: seed.invoicing,
+    invoicing: { ...seed.invoicing, quoteMessage: DEFAULT_QUOTE_MESSAGE },
     webOrders: seed.webOrders,
     counts: seed.counts,
     bankLines: seed.bankLines,
     employees: seed.employees,
     payrollRuns: seed.payrollRuns,
-    seq: { pos: 6400, fe: 1010, nc: 41, quote: 41, transfer: 118, count: 7, int: seed.sales.filter(s => s.docType === 'interna').length },
+    suppliers: seed.suppliers,
+    supplierPayments: seed.supplierPayments,
+    moneyMoves: [],
+    settlements: [],
+    seq: { pos: 6400, fe: 1010, nc: 41, quote: 41, transfer: 118, count: 7, int: seed.sales.filter(s => s.docType === 'interna').length, ce: seed.supplierPayments.length, move: 0, settlement: 0 },
   })
 
 function load(): DB {
@@ -205,6 +223,28 @@ export const api = {
     log(userId, null, 'Código de barras agregado', `${found.product.name} · ${found.variant.name}: ${code}`)
     save()
   },
+  async saveProduct(product: Product, userId: string) {
+    await wait(400)
+    const i = db.products.findIndex(p => p.id === product.id)
+    if (i >= 0) {
+      // Stock only changes through sales, purchases and counts.
+      const before = db.products[i]
+      product.variants.forEach(v => (v.stock = before.variants.find(x => x.id === v.id)?.stock ?? v.stock))
+      db.products[i] = product
+    } else db.products.push(product)
+    log(userId, null, i >= 0 ? 'Producto modificado' : 'Producto creado', product.name)
+    save()
+  },
+  async importCatalog(products: Product[]) {
+    await wait(300)
+    for (const p of products) {
+      const i = db.products.findIndex(x => x.id === p.id)
+      if (i >= 0) db.products[i] = p
+      else db.products.push(p)
+    }
+    save()
+    return { products: products.length, newVariants: 0 }
+  },
   async kardex(variantId: string) {
     await wait(250)
     return db.kardex.filter(k => k.variantId === variantId)
@@ -270,10 +310,39 @@ export const api = {
         const commissionTax = m.commissionPlusTax ? Math.round(commission * 0.19) : 0
         const due = new Date()
         due.setDate(due.getDate() + m.payoutDays)
-        db.receivables.push({ id: uid(), saleId: sale.id, saleNumber: number, methodId: m.id, gross, commission, commissionTax, net: gross - commission - commissionTax, dueDate: due.toISOString(), status: 'pendiente', receivedAt: null })
+        db.receivables.push({
+          id: uid(),
+          saleId: sale.id,
+          saleNumber: number,
+          methodId: m.id,
+          gross,
+          commission,
+          commissionTax,
+          net: gross - commission - commissionTax,
+          dueDate: due.toISOString(),
+          status: 'pendiente',
+          receivedAt: null,
+        })
       }
       if (m.kind === 'fiado' && input.customerId) {
-        db.creditMovements.push({ id: uid(), customerId: input.customerId, type: 'cargo', amount: p.amount + p.surcharge, ref: number, branch: input.branch, userId: input.sellerId, at: now() })
+        db.creditMovements.push({
+          id: uid(),
+          customerId: input.customerId,
+          type: 'cargo',
+          amount: p.amount + p.surcharge,
+          ref: number,
+          methodId: m.id,
+          branch: input.branch,
+          userId: input.sellerId,
+          at: now(),
+        })
+      }
+      if (m.id === 'proveedor' && p.supplierId) {
+        const customer = db.customers.find(c => c.id === input.customerId)
+        await api.paySupplier(
+          { supplierId: p.supplierId, amount: p.amount + p.surcharge, accountId: null, fromCustomer: { customerId: input.customerId, name: customer?.name ?? 'Consumidor final', ref: number } },
+          input.sellerId,
+        )
       }
     }
     if (input.quoteId) {
@@ -306,8 +375,22 @@ export const api = {
     return pending.length
   },
 
+  async findSale(code: string) {
+    await wait(300)
+    const c = code.trim().toUpperCase()
+    return db.sales.find(x => x.number.toUpperCase() === c || x.cufe === code.trim().toLowerCase()) ?? null
+  },
   /** Total or partial return. Always through a credit note: an electronic invoice is never deleted. */
-  async returnSale(input: { saleId: string; lines: { variantId: string; qty: number }[]; reason: string; approvedBy: string; userId: string }) {
+  async returnSale(input: {
+    saleId: string
+    lines: { variantId: string; qty: number }[]
+    reason: string
+    approvedBy: string
+    userId: string
+    branch?: BranchId
+    refund?: { method: RefundMethod; accountId?: string; amount: number }[]
+    customerId?: string | null
+  }) {
     await wait(900)
     const sale = db.sales.find(s => s.id === input.saleId)
     if (!sale) throw new Error('Venta no encontrada')
@@ -315,17 +398,72 @@ export const api = {
       const line = sale.lines.find(x => x.variantId === l.variantId)!
       return a + line.unitPrice * l.qty
     }, 0)
+    const branch = input.branch ?? sale.branch
+    const refund = input.refund?.length ? input.refund : [{ method: 'efectivo' as RefundMethod, amount }]
     const returnedBefore = sale.creditNotes.reduce((a, c) => a + c.amount, 0)
     const number = `NC${++db.seq.nc}`
-    sale.creditNotes.push({ id: uid(), number, reason: input.reason, amount, lines: input.lines, createdAt: now(), approvedBy: input.approvedBy })
-    sale.status = returnedBefore + amount >= sale.subtotal ? 'anulada' : 'devolucion_parcial'
-    input.lines.forEach(l => moveStock(l.variantId, sale.branch, l.qty, 'devolucion', number, input.userId))
-    db.receivables.filter(r => r.saleId === sale.id && r.status === 'pendiente').forEach(r => {
-      if (sale.status === 'anulada') r.status = 'recibido'
+    for (const r of refund) {
+      if (r.method === 'efectivo' || r.method === 'cuenta')
+        db.moneyMoves.push({
+          id: uid(),
+          number: `MV-${String(++db.seq.move).padStart(4, '0')}`,
+          kind: 'devolucion',
+          from: r.method === 'efectivo' ? cashAccountOf(branch) : (r.accountId ?? 'bancolombia'),
+          to: null,
+          amount: r.amount,
+          note: `Devolución ${number} de ${sale.number}`,
+          branch,
+          userId: input.userId,
+          at: now(),
+        })
+      const customerId = input.customerId ?? sale.customerId
+      if ((r.method === 'saldo' || r.method === 'fiado') && customerId)
+        db.creditMovements.push({
+          id: uid(),
+          customerId,
+          type: 'abono',
+          amount: r.amount,
+          ref: number,
+          methodId: 'nota_credito',
+          allocations: r.method === 'fiado' ? [{ ref: sale.number, amount: r.amount }] : [],
+          branch,
+          userId: input.userId,
+          at: now(),
+        })
+    }
+    sale.creditNotes.push({
+      id: uid(),
+      number,
+      reason: input.reason,
+      amount,
+      lines: input.lines,
+      createdAt: now(),
+      approvedBy: input.approvedBy,
+      refund,
+      dianStatus: sale.docType === 'interna' ? 'no_aplica' : 'aceptada',
+      cude: sale.docType === 'interna' ? null : randomCufe(),
+      userId: input.userId,
+      branch,
     })
-    log(input.userId, sale.branch, sale.status === 'anulada' ? 'Venta anulada' : 'Devolución parcial', `${sale.number} → ${number} por ${Math.round(amount).toLocaleString('es-CO')}. Motivo: ${input.reason}`, 'warning')
+    sale.status = returnedBefore + amount >= sale.subtotal ? 'anulada' : 'devolucion_parcial'
+    input.lines.forEach(l => moveStock(l.variantId, branch, l.qty, 'devolucion', number, input.userId))
+    if (refund.some(r => r.method === 'entidad')) db.receivables.filter(r => r.saleId === sale.id && r.status === 'pendiente').forEach(r => (r.status = 'anulada'))
+    log(
+      input.userId,
+      branch,
+      sale.status === 'anulada' ? 'Venta anulada' : 'Devolución parcial',
+      `${sale.number} → ${number} por ${Math.round(amount).toLocaleString('es-CO')}. Motivo: ${input.reason}`,
+      'warning',
+    )
     save()
     return number
+  },
+  async resendCreditNote(saleId: string, creditNoteId: string) {
+    await wait(600)
+    const cn = db.sales.find(x => x.id === saleId)?.creditNotes.find(c => c.id === creditNoteId)
+    if (cn) Object.assign(cn, { dianStatus: 'aceptada', cude: randomCufe() })
+    save()
+    return cn
   },
 
   // ── Quotes ─────────────────────────────────────────────────
@@ -367,7 +505,18 @@ export const api = {
   async createTransfer(input: { from: BranchId; to: BranchId; lines: { variantId: string; name: string; qty: number }[]; userId: string }) {
     await wait(600)
     const number = `TR-${String(++db.seq.transfer).padStart(4, '0')}`
-    db.transfers.push({ id: uid(), number, from: input.from, to: input.to, lines: input.lines.map(l => ({ variantId: l.variantId, name: l.name, qtySent: l.qty, qtyReceived: null })), status: 'en_camino', sentBy: input.userId, receivedBy: null, createdAt: now(), receivedAt: null })
+    db.transfers.push({
+      id: uid(),
+      number,
+      from: input.from,
+      to: input.to,
+      lines: input.lines.map(l => ({ variantId: l.variantId, name: l.name, qtySent: l.qty, qtyReceived: null })),
+      status: 'en_camino',
+      sentBy: input.userId,
+      receivedBy: null,
+      createdAt: now(),
+      receivedAt: null,
+    })
     input.lines.forEach(l => moveStock(l.variantId, input.from, -l.qty, 'traslado_salida', number, input.userId))
     log(input.userId, input.from, 'Traslado enviado', `${number} · ${input.lines.reduce((a, l) => a + l.qty, 0)} unidades`)
     save()
@@ -386,7 +535,13 @@ export const api = {
     t.status = missing === 0 ? 'recibido' : 'con_diferencias'
     t.receivedBy = input.userId
     t.receivedAt = now()
-    log(input.userId, t.to, missing === 0 ? 'Traslado recibido' : 'Traslado recibido con diferencias', missing === 0 ? t.number : `${t.number} · faltan ${missing} unidades`, missing === 0 ? 'info' : 'critical')
+    log(
+      input.userId,
+      t.to,
+      missing === 0 ? 'Traslado recibido' : 'Traslado recibido con diferencias',
+      missing === 0 ? t.number : `${t.number} · faltan ${missing} unidades`,
+      missing === 0 ? 'info' : 'critical',
+    )
     save()
     return missing
   },
@@ -396,24 +551,150 @@ export const api = {
     await wait()
     return db.purchases.slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   },
-  async createPurchase(input: { supplier: string; supplierNit: string; invoiceNumber: string; branch: BranchId; lines: PurchaseLine[]; source: 'xml' | 'manual'; userId: string }) {
+  async suppliers() {
+    await wait()
+    return db.suppliers.slice().sort((a, b) => a.name.localeCompare(b.name, 'es'))
+  },
+  async saveSupplier(input: Omit<Supplier, 'id'> & { id?: string }, userId?: string) {
+    await wait(400)
+    if (!input.name?.trim()) throw new Error('Escribe el nombre del proveedor')
+    const supplier: Supplier = { ...input, id: input.id || uid(), active: input.active ?? true }
+    const i = db.suppliers.findIndex(x => x.id === supplier.id)
+    if (i >= 0) db.suppliers[i] = supplier
+    else db.suppliers.push(supplier)
+    log(userId ?? 'u-diana', null, i >= 0 ? 'Proveedor modificado' : 'Proveedor creado', supplier.name)
+    save()
+    return supplier
+  },
+  async createPurchase(input: {
+    supplierId: string
+    invoiceNumber: string
+    branch: BranchId
+    lines: PurchaseLine[]
+    source: 'xml' | 'manual'
+    freight?: { amount: number; paidTo: 'proveedor' | 'transportadora'; carrier?: string; accountId?: string }
+    payment: { type: 'contado' | 'credito'; accountId?: string | null; dueDays?: number }
+    userId: string
+  }) {
     await wait(800)
-    const subtotal = input.lines.reduce((a, l) => a + l.unitCost * l.qty, 0)
-    const tax = Math.round(input.lines.reduce((a, l) => a + (l.unitCost * l.qty * l.taxRate) / 100, 0))
-    const pu: Purchase = { id: uid(), ...input, subtotal, tax, total: subtotal + tax, createdAt: now() }
+    const sup = db.suppliers.find(x => x.id === input.supplierId)
+    if (!sup) throw new Error('Elige el proveedor')
+    const units = input.lines.reduce((a, l) => a + l.qty, 0)
+    const freightUnit = input.freight?.amount ? input.freight.amount / units : 0
+    const lines = input.lines.map(l => ({ ...l, freightUnit }))
+    const subtotal = lines.reduce((a, l) => a + l.unitCost * l.qty, 0)
+    const tax = Math.round(lines.reduce((a, l) => a + (l.unitCost * l.qty * l.taxRate) / 100, 0))
+    const total = subtotal + tax + (input.freight?.paidTo === 'proveedor' ? input.freight.amount : 0)
+    const credit = input.payment.type === 'credito'
+    const pu: Purchase = {
+      id: uid(),
+      supplierId: sup.id,
+      supplier: sup.name,
+      supplierNit: sup.nit,
+      invoiceNumber: input.invoiceNumber,
+      branch: input.branch,
+      lines,
+      subtotal,
+      tax,
+      total,
+      source: input.source,
+      createdAt: now(),
+      userId: input.userId,
+      freight: input.freight?.amount ? input.freight : undefined,
+      dueDate: new Date(Date.now() + (credit ? (input.payment.dueDays ?? sup.creditDays) : 0) * 864e5).toISOString(),
+      paid: credit ? 0 : total,
+      status: credit ? 'pendiente' : 'pagada',
+    }
     db.purchases.push(pu)
-    input.lines.forEach(l => {
+    lines.forEach(l => {
       const found = findVariant(l.variantId)
       if (found) {
-        // Weighted average cost.
-        const totalQty = found.variant.stock.armenia + found.variant.stock.quimbaya
-        found.variant.cost = Math.round((found.variant.cost * Math.max(totalQty, 0) + l.unitCost * l.qty) / (Math.max(totalQty, 0) + l.qty))
+        const totalQty = Math.max(found.variant.stock.armenia + found.variant.stock.quimbaya, 0)
+        found.variant.cost = Math.round((found.variant.cost * totalQty + (l.unitCost + freightUnit) * l.qty) / (totalQty + l.qty))
+        if (l.priceRetail) found.variant.priceRetail = l.priceRetail
+        if (l.priceWholesale) found.variant.priceWholesale = l.priceWholesale
       }
       moveStock(l.variantId, input.branch, l.qty, 'compra', input.invoiceNumber, input.userId)
     })
-    log(input.userId, input.branch, 'Compra ingresada', `${input.supplier} · ${input.invoiceNumber} · IVA descontable ${tax.toLocaleString('es-CO')}`)
+    if (!credit)
+      db.supplierPayments.push({
+        id: uid(),
+        number: `CE-${String(++db.seq.ce).padStart(4, '0')}`,
+        supplierId: sup.id,
+        amount: total,
+        accountId: input.payment.accountId ?? 'bancolombia',
+        allocations: [{ purchaseId: pu.id, invoiceNumber: pu.invoiceNumber, amount: total }],
+        note: `Pago de contado factura ${pu.invoiceNumber}`,
+        userId: input.userId,
+        at: now(),
+      })
+    log(input.userId, input.branch, 'Compra ingresada', `${sup.name} · ${input.invoiceNumber} · IVA descontable ${tax.toLocaleString('es-CO')}`)
     save()
     return pu
+  },
+  async supplierPayments() {
+    await wait()
+    return db.supplierPayments.slice().sort((a, b) => b.at.localeCompare(a.at))
+  },
+  async paySupplier(input: { supplierId: string; amount: number; accountId: string | null; purchaseIds?: string[]; note?: string; fromCustomer?: SupplierPayment['fromCustomer'] }, userId?: string) {
+    await wait(600)
+    const pending = db.purchases.filter(p => p.supplierId === input.supplierId && p.status !== 'pagada').sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    let left = input.amount
+    const allocations: SupplierPayment['allocations'] = []
+    for (const p of pending) {
+      const take = Math.min(left, p.total - (p.paid ?? 0))
+      if (take <= 0) continue
+      left -= take
+      p.paid = (p.paid ?? 0) + take
+      p.status = p.paid >= p.total ? 'pagada' : 'parcial'
+      allocations.push({ purchaseId: p.id, invoiceNumber: p.invoiceNumber, amount: take })
+    }
+    const payment: SupplierPayment = {
+      id: uid(),
+      number: `CE-${String(++db.seq.ce).padStart(4, '0')}`,
+      supplierId: input.supplierId,
+      amount: input.amount,
+      accountId: input.accountId,
+      fromCustomer: input.fromCustomer,
+      allocations,
+      note: input.note ?? '',
+      userId: userId ?? 'u-diana',
+      at: now(),
+    }
+    db.supplierPayments.push(payment)
+    log(payment.userId, null, 'Pago a proveedor', `${payment.number} · ${input.amount.toLocaleString('es-CO')}`)
+    save()
+    return payment
+  },
+  async moneyMoves() {
+    await wait()
+    return db.moneyMoves.slice().sort((a, b) => b.at.localeCompare(a.at))
+  },
+  async moveMoney(input: { kind: MoneyMove['kind']; from: string | null; to: string | null; amount: number; note: string; approvedBy?: string | null }, userId?: string) {
+    await wait(500)
+    const branch = input.from?.startsWith('caja-a') || input.to?.startsWith('caja-a') ? 'armenia' : input.from?.startsWith('caja-q') || input.to?.startsWith('caja-q') ? 'quimbaya' : null
+    const move: MoneyMove = {
+      id: uid(),
+      number: `MV-${String(++db.seq.move).padStart(4, '0')}`,
+      kind: input.kind,
+      from: input.from,
+      to: input.to,
+      amount: input.amount,
+      note: input.note,
+      branch,
+      userId: userId ?? 'u-diana',
+      at: now(),
+    }
+    db.moneyMoves.push(move)
+    log(move.userId, branch, 'Movimiento de dinero', `${move.number} · ${input.amount.toLocaleString('es-CO')}`, input.kind === 'retiro' ? 'warning' : 'info')
+    save()
+    return move
+  },
+  async updateAccount(id: string, patch: { name?: string; openingBalance?: number }) {
+    await wait(300)
+    const a = db.accounts.find(x => x.id === id)
+    if (a) Object.assign(a, patch)
+    save()
   },
 
   // ── Customers & credit ─────────────────────────────────────
@@ -432,12 +713,40 @@ export const api = {
     await wait()
     return db.creditMovements.slice().sort((a, b) => b.at.localeCompare(a.at))
   },
-  async addCreditPayment(input: { customerId: string; amount: number; methodId: string; branch: BranchId; userId: string }) {
+  async customerCredit(customerId: string) {
+    await wait(250)
+    return customerInvoices(customerId)
+  },
+  async addCreditPayment(input: { customerId: string; amount: number; methodId: string; branch: BranchId; userId: string; refs?: string[]; accountId?: string; supplierId?: string }) {
     await wait(500)
-    db.creditMovements.push({ id: uid(), customerId: input.customerId, type: 'abono', amount: input.amount, ref: 'Abono', methodId: input.methodId, branch: input.branch, userId: input.userId, at: now() })
+    const { invoices, balance } = customerInvoices(input.customerId)
+    if (input.amount > balance + 1) throw new Error(`El abono es mayor que la deuda (${Math.max(0, balance).toLocaleString('es-CO')})`)
+    const order = [...invoices].sort((a, b) => Number(input.refs?.includes(b.ref) ?? 0) - Number(input.refs?.includes(a.ref) ?? 0))
+    let left = input.amount
+    const allocations: { ref: string; amount: number }[] = []
+    for (const inv of order) {
+      const take = Math.min(left, inv.balance)
+      if (take > 0) allocations.push({ ref: inv.ref, amount: take })
+      left -= take
+    }
+    db.creditMovements.push({
+      id: uid(),
+      customerId: input.customerId,
+      type: 'abono',
+      amount: input.amount,
+      ref: allocations.length === 1 ? allocations[0].ref : 'Abono',
+      methodId: input.methodId,
+      accountId: input.accountId,
+      supplierId: input.supplierId,
+      allocations,
+      branch: input.branch,
+      userId: input.userId,
+      at: now(),
+    })
     const c = db.customers.find(x => x.id === input.customerId)
     log(input.userId, input.branch, 'Abono a fiado', `${c?.name}: ${input.amount.toLocaleString('es-CO')}`)
     save()
+    return allocations
   },
 
   // ── Entity receivables (Addi, Sistecrédito) ────────────────
@@ -446,17 +755,40 @@ export const api = {
     return db.receivables.slice().sort((a, b) => a.dueDate.localeCompare(b.dueDate))
   },
   async markReceived(ids: string[], userId: string) {
-    await wait(500)
-    let total = 0
-    db.receivables.filter(r => ids.includes(r.id)).forEach(r => {
-      r.status = 'recibido'
-      r.receivedAt = now()
-      total += r.net
-      const m = staticData.paymentMethods.find(x => x.id === r.methodId)!
-      db.expenses.push({ id: uid(), category: 'Comisiones', description: `Comisión ${m.name} · ${r.saleNumber}`, amount: r.commission + r.commissionTax, tax: r.commissionTax, branch: 'armenia', accountId: 'bancolombia', userId, at: now() })
-    })
-    log(userId, null, 'Consignación conciliada', `${ids.length} pagos · neto ${total.toLocaleString('es-CO')}; comisiones registradas como gasto`)
+    const first = db.receivables.find(r => ids.includes(r.id))
+    if (!first) return
+    return api.settle({ methodId: first.methodId, receivableIds: ids, collectionIds: [], accountId: 'bancolombia' }, userId)
+  },
+  async settlements() {
+    await wait()
+    return db.settlements.slice().sort((a, b) => b.at.localeCompare(a.at))
+  },
+  async settle(input: { methodId: string; receivableIds: string[]; collectionIds: string[]; accountId: string }, userId?: string) {
+    await wait(600)
+    const m = db.paymentMethods.find(x => x.id === input.methodId)!
+    const recs = db.receivables.filter(r => input.receivableIds.includes(r.id) && r.status === 'pendiente')
+    const cols = db.collections.filter(c => input.collectionIds.includes(c.id) && !c.verified)
+    const receivablesNet = recs.reduce((a, r) => a + r.net, 0)
+    const st: Settlement = {
+      id: uid(),
+      number: `CR-${String(++db.seq.settlement).padStart(4, '0')}`,
+      methodId: m.id,
+      receivableIds: recs.map(r => r.id),
+      collectionIds: cols.map(c => c.id),
+      receivablesNet,
+      commissions: recs.reduce((a, r) => a + r.commission + r.commissionTax, 0),
+      collectionsTotal: cols.reduce((a, c) => a + c.amount, 0),
+      net: receivablesNet - cols.reduce((a, c) => a + c.amount, 0),
+      accountId: input.accountId,
+      userId: userId ?? 'u-diana',
+      at: now(),
+    }
+    db.settlements.push(st)
+    recs.forEach(r => Object.assign(r, { status: 'recibido', receivedAt: st.at, settlementId: st.id }))
+    cols.forEach(c => Object.assign(c, { verified: true, settlementId: st.id }))
+    log(st.userId, null, 'Cruce con entidad', `${st.number} · ${m.name}`)
     save()
+    return st
   },
 
   // ── Expenses ───────────────────────────────────────────────
@@ -498,19 +830,78 @@ export const api = {
     log(input.userId, input.branch, 'Cajón abierto sin venta', `Motivo: ${input.reason}`, 'warning')
     save()
   },
-  /** Blind count: the seller types what she counted; the expected value is computed here. */
-  async closeCash(input: { sessionId: string; counted: number; userId: string }) {
+  /** Blind count, then the owner's withdrawal and the base for the next day. */
+  async closeCash(input: {
+    sessionId: string
+    counted: number
+    userId: string
+    withdrawal?: number
+    withdrawalTo?: string | null
+    nextOpening?: number | null
+    note?: string
+    approvedBy?: string | null
+  }) {
     await wait(900)
     const session = db.cashSessions.find(s => s.id === input.sessionId)
     if (!session) throw new Error('Caja no encontrada')
     const summary = cashSummary(session)
-    session.closedAt = now()
-    session.closedBy = input.userId
-    session.countedCash = input.counted
-    session.expectedCash = summary.expectedCash
-    session.difference = input.counted - summary.expectedCash
-    log(input.userId, session.branch, session.difference === 0 ? 'Cierre de caja cuadrado' : 'Cierre de caja con diferencia', session.difference === 0 ? 'Sin diferencias' : `${session.difference > 0 ? 'Sobrante' : 'Faltante'} de ${Math.abs(session.difference).toLocaleString('es-CO')}`, session.difference === 0 ? 'info' : 'critical')
-    db.cashSessions.push({ id: uid(), branch: session.branch, openedBy: input.userId, openedAt: now(), openingCash: 200000, closedBy: null, closedAt: null, countedCash: null, expectedCash: null, difference: null })
+    const withdrawal = input.withdrawal ?? 0
+    const left = input.counted - withdrawal
+    const next = input.nextOpening ?? left
+    const acc = cashAccountOf(session.branch)
+    const at = now()
+    const mv = (kind: MoneyMove['kind'], from: string | null, to: string | null, amount: number, note: string) =>
+      amount &&
+      db.moneyMoves.push({
+        id: uid(),
+        number: `MV-${String(++db.seq.move).padStart(4, '0')}`,
+        kind,
+        from,
+        to,
+        amount,
+        note,
+        branch: session.branch,
+        userId: input.userId,
+        at,
+        sessionId: session.id,
+        atClose: true,
+      })
+    const diff = input.counted - summary.expectedCash
+    mv('ajuste', diff < 0 ? acc : null, diff > 0 ? acc : null, Math.abs(diff), diff > 0 ? 'Sobrante en el cierre' : 'Faltante en el cierre')
+    mv(input.withdrawalTo ? 'traslado' : 'retiro', acc, input.withdrawalTo ?? null, withdrawal, 'Dinero del cierre de caja')
+    if (next !== left) mv(next > left ? 'aporte' : 'retiro', next > left ? null : acc, next > left ? acc : null, Math.abs(next - left), 'Ajuste de la base para el siguiente turno')
+    const { session: _s, abonos: _a, collections: _c, cashExpenses: _e, moves: _m, supplierPayments: _p, returns: _r, drawer: _d, ...totals } = summary
+    Object.assign(session, {
+      closedAt: at,
+      closedBy: input.userId,
+      countedCash: input.counted,
+      expectedCash: summary.expectedCash,
+      difference: diff,
+      closingWithdrawal: withdrawal,
+      withdrawalTo: input.withdrawalTo ?? null,
+      leftInDrawer: next,
+      note: input.note,
+      summary: totals,
+    })
+    log(
+      input.userId,
+      session.branch,
+      diff === 0 ? 'Cierre de caja cuadrado' : 'Cierre de caja con diferencia',
+      diff === 0 ? 'Sin diferencias' : `${diff > 0 ? 'Sobrante' : 'Faltante'} de ${Math.abs(diff).toLocaleString('es-CO')}`,
+      diff === 0 ? 'info' : 'critical',
+    )
+    db.cashSessions.push({
+      id: uid(),
+      branch: session.branch,
+      openedBy: input.userId,
+      openedAt: at,
+      openingCash: next,
+      closedBy: null,
+      closedAt: null,
+      countedCash: null,
+      expectedCash: null,
+      difference: null,
+    })
     save()
     return session
   },
@@ -532,7 +923,12 @@ export const api = {
     const m = db.paymentMethods.find(x => x.id === id)
     if (!m) throw new Error('Medio de pago no encontrado')
     Object.assign(m, patch)
-    log(userId, null, 'Medio de pago modificado', `${m.name}: recargo mayorista ${m.surchargeWholesalePct}%, comisión ${m.commissionPct}%${m.commissionPlusTax ? ' + IVA' : ''}, paga a ${m.payoutDays} días`)
+    log(
+      userId,
+      null,
+      'Medio de pago modificado',
+      `${m.name}: recargo mayorista ${m.surchargeWholesalePct}%, comisión ${m.commissionPct}%${m.commissionPlusTax ? ' + IVA' : ''}, paga a ${m.payoutDays} días`,
+    )
     save()
   },
   async addAccount(name: string, type: Account['type'], userId: string) {
@@ -549,7 +945,7 @@ export const api = {
     log(userId, u.branch, patch.pin ? 'PIN cambiado' : 'Usuario modificado', u.name, patch.pin ? 'warning' : 'info')
     save()
   },
-  async createUser(input: Omit<User, 'id' | 'active'>, userId: string) {
+  async createUser(input: Omit<User, 'id' | 'active'> & { password?: string }, userId: string) {
     await wait(400)
     db.users.push({ ...input, id: uid(), active: true })
     log(userId, input.branch, 'Usuario creado', `${input.name} (${input.role === 'owner' ? 'dueña' : 'vendedora'})`, 'warning')
@@ -558,7 +954,10 @@ export const api = {
   async updateInvoicing(patch: Partial<InvoicingSettings>, userId: string) {
     await wait(300)
     Object.assign(db.invoicing, patch)
-    const parts = [patch.posEnabled !== undefined && `tiquete POS ${patch.posEnabled ? 'activado' : 'desactivado'}`, patch.internalEnabled !== undefined && `ventas sin documento electrónico ${patch.internalEnabled ? 'activadas' : 'desactivadas'}`].filter(Boolean)
+    const parts = [
+      patch.posEnabled !== undefined && `tiquete POS ${patch.posEnabled ? 'activado' : 'desactivado'}`,
+      patch.internalEnabled !== undefined && `ventas sin documento electrónico ${patch.internalEnabled ? 'activadas' : 'desactivadas'}`,
+    ].filter(Boolean)
     log(userId, null, 'Configuración de facturación', parts.join(', '), patch.internalEnabled ? 'warning' : 'info')
     save()
   },
@@ -593,7 +992,18 @@ export const api = {
     if (o.wantsInvoice) {
       let c = db.customers.find(x => x.docNumber === o.customerDoc)
       if (!c) {
-        c = { id: uid(), name: o.customerName, docType: o.customerDoc.length === 9 ? 'NIT' : 'CC', docNumber: o.customerDoc, email: '', phone: o.phone, city: o.city, address: '', kind: o.priceList === 'distribuidor' ? 'mayorista' : 'detal', reminderEveryDays: 0 }
+        c = {
+          id: uid(),
+          name: o.customerName,
+          docType: o.customerDoc.length === 9 ? 'NIT' : 'CC',
+          docNumber: o.customerDoc,
+          email: '',
+          phone: o.phone,
+          city: o.city,
+          address: '',
+          kind: o.priceList === 'distribuidor' ? 'mayorista' : 'detal',
+          reminderEveryDays: 0,
+        }
         db.customers.push(c)
       }
       customerId = c.id
@@ -632,7 +1042,25 @@ export const api = {
     const items = [pickOne(), pickOne()]
     const lines = items.map(({ p, v }) => ({ variantId: v.id, name: `${p.name} · ${v.name}`, qty: 1, unitPrice: v.priceRetail, taxRate: p.taxRate, unitCost: v.cost }))
     const n = Math.max(...db.webOrders.map(o => o.number)) + 1
-    db.webOrders.push({ id: uid(), number: n, customerName: 'Sara Morales', customerDoc: '1094555666', phone: '3001234567', city: 'Armenia', priceList: 'detal', lines, shipping: 8000, total: lines.reduce((a, l) => a + l.unitPrice, 0) + 8000, paymentMethod: 'Wompi (Nequi)', paid: true, wantsInvoice: false, status: 'nuevo', branch: null, saleId: null, createdAt: now() })
+    db.webOrders.push({
+      id: uid(),
+      number: n,
+      customerName: 'Sara Morales',
+      customerDoc: '1094555666',
+      phone: '3001234567',
+      city: 'Armenia',
+      priceList: 'detal',
+      lines,
+      shipping: 8000,
+      total: lines.reduce((a, l) => a + l.unitPrice, 0) + 8000,
+      paymentMethod: 'Wompi (Nequi)',
+      paid: true,
+      wantsInvoice: false,
+      status: 'nuevo',
+      branch: null,
+      saleId: null,
+      createdAt: now(),
+    })
     log('web', null, 'Nuevo pedido web', `Pedido #${n} · Sara Morales · pagado con Wompi`, 'warning')
     save()
   },
@@ -647,7 +1075,18 @@ export const api = {
     const lines = db.products
       .filter(p => !p.isService && (input.category === 'Todo' || p.category === input.category))
       .flatMap(p => p.variants.map(v => ({ variantId: v.id, name: v.name === 'Única' ? p.name : `${p.name} · ${v.name}`, expected: v.stock[input.branch], counted: null })))
-    const c: InventoryCount = { id: uid(), number: `CONT-${String(++db.seq.count).padStart(4, '0')}`, branch: input.branch, scope: input.category, lines, status: 'en_conteo', countedBy: null, approvedBy: null, createdAt: now(), closedAt: null }
+    const c: InventoryCount = {
+      id: uid(),
+      number: `CONT-${String(++db.seq.count).padStart(4, '0')}`,
+      branch: input.branch,
+      scope: input.category,
+      lines,
+      status: 'en_conteo',
+      countedBy: null,
+      approvedBy: null,
+      createdAt: now(),
+      closedAt: null,
+    }
     db.counts.push(c)
     log(input.userId, input.branch, 'Conteo de inventario iniciado', `${c.number} · ${input.category}`)
     save()
@@ -697,6 +1136,12 @@ export const api = {
     await wait()
     return db.bankLines.slice().sort((a, b) => b.date.localeCompare(a.date))
   },
+  async importBankLines(lines: Omit<BankLine, 'id' | 'matchedWith'>[], userId: string) {
+    await wait(300)
+    lines.forEach(l => db.bankLines.push({ ...l, id: uid(), matchedWith: null } as BankLine))
+    log(userId, null, 'Extracto bancario cargado', `${lines.length} movimientos`)
+    save()
+  },
   async matchBankLine(id: string, ref: string, userId: string) {
     await wait(300)
     const l = db.bankLines.find(x => x.id === id)
@@ -710,17 +1155,45 @@ export const api = {
     await wait()
     return { employees: db.employees, runs: db.payrollRuns.slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt)) }
   },
-  async runPayroll(period: string, userId: string) {
+  async saveEmployee(e: Employee, userId: string) {
+    await wait(300)
+    const i = db.employees.findIndex(x => x.id === e.id)
+    if (i >= 0) db.employees[i] = e
+    else db.employees.push({ ...e, id: e.id || uid() })
+    log(userId, e.branch, 'Empleado guardado', e.name)
+    save()
+  },
+  async runPayroll(period: string, userId: string, accountId = 'bancolombia') {
     await wait(1200)
     for (const e of db.employees) {
       if (db.payrollRuns.some(r => r.period === period && r.employeeId === e.id)) continue
+      const health = Math.round(e.salary * 0.04)
+      const pension = Math.round(e.salary * 0.04)
       const devengado = e.salary + e.transportAid
-      const deducciones = Math.round(e.salary * 0.08)
-      db.payrollRuns.push({ id: uid(), period, employeeId: e.id, devengado, deducciones, neto: devengado - deducciones, cune: randomCufe(), status: 'aceptada', createdAt: now() })
-      db.expenses.push({ id: uid(), category: 'Nómina', description: `Nómina ${period} · ${e.name}`, amount: devengado, tax: 0, branch: e.branch, accountId: 'bancolombia', userId, at: now() })
+      db.payrollRuns.push({
+        id: uid(),
+        period,
+        employeeId: e.id,
+        devengado,
+        deducciones: health + pension,
+        neto: devengado - health - pension,
+        cune: randomCufe(),
+        status: 'aceptada',
+        accountId,
+        detail: { salary: e.salary, transportAid: e.transportAid, health, pension },
+        createdAt: now(),
+      })
+      db.expenses.push({ id: uid(), category: 'Nómina', description: `Nómina ${period} · ${e.name}`, amount: devengado - health - pension, tax: 0, branch: e.branch, accountId, userId, at: now() })
     }
     log(userId, null, 'Nómina electrónica enviada', `${period} · ${db.employees.length} empleados aceptados por la DIAN`)
     save()
+    return db.employees.length
+  },
+  async sendPayroll(period: string) {
+    await wait(800)
+    db.payrollRuns.filter(r => r.period === period && r.status !== 'aceptada').forEach(r => Object.assign(r, { status: 'aceptada', cune: randomCufe() }))
+    save()
+    return 0
   },
 
   /** Text of the end-of-day summary the owner receives on Telegram. */
@@ -738,7 +1211,10 @@ export const api = {
     const returns = db.sales.flatMap(s => s.creditNotes).filter(c => day(c.createdAt) === today)
     const soon = db.receivables.filter(r => r.status === 'pendiente' && r.dueDate.slice(0, 10) <= new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10)).reduce((a, r) => a + r.net, 0)
     const cop = (n: number) => '$' + Math.round(n).toLocaleString('es-CO')
-    const methods = [...byMethod.entries()].sort((a, b) => b[1] - a[1]).map(([id, v]) => `  • ${staticData.paymentMethods.find(m => m.id === id)?.name}: ${cop(v)}`).join('\n')
+    const methods = [...byMethod.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([id, v]) => `  • ${staticData.paymentMethods.find(m => m.id === id)?.name}: ${cop(v)}`)
+      .join('\n')
     return [
       `📊 <b>Resumen del día · Lila Store</b>`,
       ``,
@@ -764,39 +1240,69 @@ export const api = {
   },
 }
 
+/** Customer invoices on credit with what each still owes. */
+function customerInvoices(customerId: string) {
+  const moves = db.creditMovements.filter(m => m.customerId === customerId).sort((a, b) => a.at.localeCompare(b.at))
+  const open = new Map<string, { ref: string; at: string; amount: number; paid: number }>()
+  for (const m of moves.filter(x => x.type === 'cargo')) {
+    const cur = open.get(m.ref) ?? { ref: m.ref, at: m.at, amount: 0, paid: 0 }
+    cur.amount += m.amount
+    open.set(m.ref, cur)
+  }
+  let unallocated = 0
+  for (const m of moves.filter(x => x.type === 'abono')) {
+    // Older demo payments have no allocations: they go to the oldest invoices.
+    let allocs = m.allocations
+    if (!allocs) {
+      allocs = []
+      let left = m.amount
+      for (const inv of open.values()) {
+        const take = Math.min(left, inv.amount - inv.paid)
+        if (take > 0) allocs.push({ ref: inv.ref, amount: take })
+        left -= Math.max(take, 0)
+      }
+    }
+    allocs.forEach(a => {
+      const inv = open.get(a.ref)
+      if (inv) inv.paid += a.amount
+    })
+    unallocated += m.amount - allocs.reduce((a, x) => a + x.amount, 0)
+  }
+  const invoices = [...open.values()].map(i => ({ ...i, balance: i.amount - i.paid })).filter(i => i.balance > 0)
+  return { invoices, unallocated, balance: invoices.reduce((a, i) => a + i.balance, 0) - unallocated }
+}
+
 /** Everything that went through one cash session, per payment method. */
 function cashSummary(session: CashSession) {
   const from = session.openedAt
   const to = session.closedAt ?? '9999'
   const inRange = (iso: string) => iso >= from && iso <= to
-  const sales = db.sales.filter(s => s.branch === session.branch && inRange(s.createdAt))
-  const byMethod = new Map<string, number>()
-  for (const s of sales) {
-    if (s.status === 'anulada') continue
-    for (const p of s.payments) byMethod.set(p.methodId, (byMethod.get(p.methodId) ?? 0) + p.amount + p.surcharge)
-  }
-  const abonos = db.creditMovements.filter(m => m.type === 'abono' && m.branch === session.branch && inRange(m.at))
-  const cashAbonos = abonos.filter(a => a.methodId === 'efectivo').reduce((a, m) => a + m.amount, 0)
-  const collections = db.collections.filter(c => c.branch === session.branch && inRange(c.at))
-  const collectionsTotal = collections.reduce((a, c) => a + c.amount, 0)
-  const cashExpenses = db.expenses.filter(e => e.branch === session.branch && e.accountId === `caja-${session.branch}` && inRange(e.at))
-  const cashExpensesTotal = cashExpenses.reduce((a, e) => a + e.amount, 0)
-  const returns = sales.flatMap(s => s.creditNotes).reduce((a, c) => a + c.amount, 0)
-  const cashSales = byMethod.get('efectivo') ?? 0
-  const expectedCash = session.openingCash + cashSales + cashAbonos + collectionsTotal - cashExpensesTotal
+  const acc = cashAccountOf(session.branch)
+  const totals = cashSummaryOf(session, {
+    paymentMethods: db.paymentMethods,
+    sales: db.sales,
+    creditMovements: db.creditMovements,
+    collections: db.collections,
+    expenses: db.expenses,
+    purchases: db.purchases,
+    supplierPayments: db.supplierPayments,
+    moneyMoves: db.moneyMoves,
+    settlements: db.settlements,
+  })
+  const drawer = db.drawerOpenings.filter(d => d.branch === session.branch && inRange(d.at))
   return {
     session,
-    salesCount: sales.length,
-    salesTotal: sales.reduce((a, s) => a + s.total, 0),
-    byMethod: [...byMethod.entries()].map(([methodId, total]) => ({ methodId, total })).sort((a, b) => b.total - a.total),
-    abonos: abonos.map(a => ({ ...a, customer: db.customers.find(c => c.id === a.customerId)?.name ?? '' })),
-    collections,
-    collectionsTotal,
-    cashExpenses,
-    cashExpensesTotal,
-    returns,
-    expectedCash,
-    drawerOpenings: db.drawerOpenings.filter(d => d.branch === session.branch && inRange(d.at)),
+    ...totals,
+    drawerOpenings: drawer.length,
+    abonos: db.creditMovements
+      .filter(m => m.type === 'abono' && m.methodId !== 'nota_credito' && m.branch === session.branch && inRange(m.at))
+      .map(a => ({ ...a, customer: db.customers.find(c => c.id === a.customerId)?.name ?? '' })),
+    collections: db.collections.filter(c => c.branch === session.branch && inRange(c.at)),
+    cashExpenses: db.expenses.filter(e => e.accountId === acc && inRange(e.at)),
+    moves: db.moneyMoves.filter(m => (m.from === acc || m.to === acc) && inRange(m.at) && !m.atClose),
+    supplierPayments: db.supplierPayments.filter(p => p.accountId === acc && inRange(p.at)),
+    returns: db.sales.flatMap(x => x.creditNotes.filter(c => (c.branch ?? x.branch) === session.branch && inRange(c.createdAt)).map(c => ({ ...c, saleNumber: x.number }))),
+    drawer,
   }
 }
 

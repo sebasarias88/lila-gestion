@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { Banknote, FileText, Minus, PackagePlus, Percent, Plus, ScanBarcode, Search, Trash2, Truck, UserPlus, Vault } from 'lucide-react'
-import { api, staticData } from '@/lib/mock/db'
+import { api, mode, staticData } from '@/lib/backend'
 import { qk, useAction, useCustomers, useProducts } from '@/lib/queries'
 import { useCart, useCurrentUser } from '@/lib/session'
 import { activePromo, cartTotals, priceCart, variantLabel } from '@/lib/pricing'
@@ -11,6 +11,7 @@ import type { DocType, PriceList, Product } from '@/lib/types'
 import { Badge, Button, Card, Input, Modal, MoneyInput, Segmented, Select, Skeleton, cx } from '@/components/ui'
 import { CustomerForm } from '@/components/CustomerForm'
 import { PinDialog } from '@/components/PinDialog'
+import { ScanButton } from '@/components/CameraScanner'
 import { Checkout } from './pos/Checkout'
 
 export function PosPage() {
@@ -49,8 +50,8 @@ export function PosPage() {
   }
 
   /** Barcode readers type the code and press Enter. */
-  const onScan = async () => {
-    const code = query.trim()
+  const onScan = async (scanned?: string) => {
+    const code = (scanned ?? query).trim()
     if (!code) return
     const hit = await api.findByCode(code)
     if (hit) {
@@ -106,27 +107,30 @@ export function PosPage() {
                 className="h-12 w-full rounded-2xl border-2 border-lila-200 bg-white pr-4 pl-11 text-base font-semibold outline-none transition focus:border-lila-500 focus:ring-4 focus:ring-lila-100"
               />
             </div>
+            <ScanButton className="h-12" onCode={c => onScan(c)} label="Cámara" />
             <Button variant="secondary" icon={<Vault className="size-4" />} onClick={() => setDrawerOpen(true)}>
               Abrir cajón
             </Button>
           </div>
-          <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs text-ink-soft">
-            <span className="font-bold">Prueba el lector:</span>
-            {sampleCodes.map(s => (
-              <button
-                key={s.code}
-                onClick={async () => {
-                  const hit = await api.findByCode(s.code)
-                  if (hit) addVariant(hit.variant.id, variantLabel(hit.product, hit.variant.name))
-                  scanRef.current?.focus()
-                }}
-                className="rounded-lg bg-muted px-2 py-1 font-mono hover:bg-lila-100 cursor-pointer"
-                title={s.label}
-              >
-                {s.code}
-              </button>
-            ))}
-          </div>
+          {mode === 'demo' && (
+            <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs text-ink-soft">
+              <span className="font-bold">Prueba el lector:</span>
+              {sampleCodes.map(s => (
+                <button
+                  key={s.code}
+                  onClick={async () => {
+                    const hit = await api.findByCode(s.code)
+                    if (hit) addVariant(hit.variant.id, variantLabel(hit.product, hit.variant.name))
+                    scanRef.current?.focus()
+                  }}
+                  className="rounded-lg bg-muted px-2 py-1 font-mono hover:bg-lila-100 cursor-pointer"
+                  title={s.label}
+                >
+                  {s.code}
+                </button>
+              ))}
+            </div>
+          )}
         </Card>
 
         <div className="grid auto-rows-min grid-cols-2 gap-3 pb-2 sm:grid-cols-3 xl:min-h-0 xl:flex-1 xl:overflow-auto 2xl:grid-cols-4">

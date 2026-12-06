@@ -1,7 +1,12 @@
 import { useRef, useState } from 'react'
 import toast from 'react-hot-toast'
 import { AlertTriangle, CheckCircle2, FileUp, Loader2, PackageOpen, Upload } from 'lucide-react'
-import { Badge, Button, Card, PageHeader } from '@/components/ui'
+import { Badge, Button, Card, PageHeader, Table } from '@/components/ui'
+import { api, mode } from '@/lib/backend'
+import { qk } from '@/lib/queries'
+import { useQueryClient } from '@tanstack/react-query'
+import { convertAlegraItems, rowsToObjects, type AlegraImport } from '@/features/import/alegra'
+import { money } from '@/lib/format'
 
 type FileInfo = { name: string; rows: number; columns: string[] }
 
@@ -50,6 +55,10 @@ const checks = [
 ]
 
 export function ImportAlegraPage() {
+  return mode === 'demo' ? <DemoImport /> : <RealImport />
+}
+
+function DemoImport() {
   const ref = useRef<HTMLInputElement>(null)
   const [files, setFiles] = useState<FileInfo[]>([])
   const [step, setStep] = useState<'upload' | 'review' | 'importing' | 'done'>('upload')
@@ -178,6 +187,122 @@ export function ImportAlegraPage() {
           <p className="text-xs text-ink-soft">Tomado de la revisión de la cuenta de Alegra (27 nov 2026).</p>
         </Card>
       </div>
+    </>
+  )
+}
+
+/**
+ * Real migration: the owner uploads the "Ítems de venta" Excel exported from Alegra.
+ * It is read in the browser, shown for review and sent in parts of 100 products.
+ * Importing the same file again updates prices and barcodes without duplicating.
+ */
+function RealImport() {
+  const ref = useRef<HTMLInputElement>(null)
+  const qc = useQueryClient()
+  const [reading, setReading] = useState(false)
+  const [data, setData] = useState<AlegraImport | null>(null)
+  const [progress, setProgress] = useState<number | null>(null)
+  const [done, setDone] = useState(false)
+
+  const read = async (file: File) => {
+    setReading(true)
+    setDone(false)
+    try {
+      const { readSheet } = await import('read-excel-file/browser')
+      const rows = (await readSheet(file)) as unknown[][]
+      const result = await convertAlegraItems(rowsToObjects(rows))
+      if (!result.products.length) throw new Error('No encontré productos activos. ¿Es el archivo de Ítems de venta de Alegra?')
+      setData(result)
+    } catch (err) {
+      toast.error((err as Error).message || 'No se pudo leer el archivo')
+    } finally {
+      setReading(false)
+    }
+  }
+
+  const run = async () => {
+    if (!data) return
+    setProgress(0)
+    try {
+      for (let i = 0; i < data.products.length; i += 100) {
+        await api.importCatalog(data.products.slice(i, i + 100))
+        setProgress(Math.min(100, Math.round(((i + 100) / data.products.length) * 100)))
+      }
+      await qc.invalidateQueries({ queryKey: qk.products })
+      setDone(true)
+      toast.success('Productos importados')
+    } catch (err) {
+      toast.error((err as Error).message)
+    } finally {
+      setProgress(null)
+    }
+  }
+
+  const variants = data?.products.reduce((a, p) => a + p.variants.length, 0) ?? 0
+  return (
+    <>
+      <PageHeader title="Traer datos de Alegra" subtitle="Sube el Excel de Ítems de venta que exporta Alegra. Se revisa aquí antes de guardar nada." />
+      <Card className="p-4 sm:p-5">
+        <input ref={ref} type="file" accept=".xlsx" className="hidden" onChange={e => e.target.files?.[0] && read(e.target.files[0])} />
+        <div className="rounded-2xl border-2 border-dashed border-lila-200 p-4 text-center sm:p-8">
+          <FileUp className="mx-auto mb-2 size-8 text-lila-500" />
+          <div className="font-bold">Excel de Ítems de venta (.xlsx)</div>
+          <p className="mx-auto mt-1 max-w-md text-sm text-ink-soft">En Alegra: Inventario → Ítems de venta → ⋮ → Exportar listado → Excel.</p>
+          <Button className="mt-3" variant="secondary" loading={reading} icon={<Upload className="size-4" />} onClick={() => ref.current?.click()}>
+            Elegir archivo
+          </Button>
+        </div>
+      </Card>
+      {data && (
+        <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[1fr_360px]">
+          <Card>
+            <div className="border-b border-line p-4 font-extrabold">Vista previa (primeros 40)</div>
+            <Table head={['Producto', 'Variantes', 'IVA', 'Detal', 'Distribuidor', 'Costo', 'Códigos']}>
+              {data.products.slice(0, 40).map(p => (
+                <tr key={p.id}>
+                  <td className="px-4 py-2">
+                    <div className="font-bold">{p.name}</div>
+                    <div className="text-xs text-ink-soft">{p.brand}</div>
+                  </td>
+                  <td className="px-4 py-2 text-xs">{p.variants.map(v => v.name).join(', ')}</td>
+                  <td className="px-4 py-2">{p.taxRate}%</td>
+                  <td className="px-4 py-2 text-right tabular">{money(p.variants[0].priceRetail)}</td>
+                  <td className="px-4 py-2 text-right tabular">{money(p.variants[0].priceWholesale)}</td>
+                  <td className="px-4 py-2 text-right tabular">{money(p.variants[0].cost)}</td>
+                  <td className="px-4 py-2 font-mono text-xs">{p.variants[0].barcodes.join(' ') || '—'}</td>
+                </tr>
+              ))}
+            </Table>
+          </Card>
+          <Card className="space-y-3 p-4 text-sm sm:p-5">
+            <div className="font-extrabold">Resumen</div>
+            <div className="flex items-center gap-2">
+              <PackageOpen className="size-4 text-lila-600" /> {data.products.length} productos con {variants} variantes
+            </div>
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="size-4 text-ok" /> {data.inactive} ítems inactivos no se traen
+            </div>
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="size-4 text-warn" /> {data.noBarcode} variantes sin código de barras
+            </div>
+            {data.noTax.length > 0 && (
+              <div className="rounded-xl bg-warn-soft p-3">
+                <div className="font-bold">{data.noTax.length} sin IVA en Alegra (quedan con 19%)</div>
+                <div className="mt-1 max-h-32 overflow-auto text-xs text-ink-soft">{data.noTax.join(' · ')}</div>
+              </div>
+            )}
+            <p className="text-xs text-ink-soft">Las existencias se cargan aparte con el reporte de inventario por bodega.</p>
+            {done ? (
+              <Badge tone="ok">Importación terminada</Badge>
+            ) : (
+              <Button className="w-full" loading={progress !== null} onClick={run}>
+                {progress !== null ? `Importando… ${progress}%` : `Importar ${data.products.length} productos`}
+              </Button>
+            )}
+            {progress !== null && <Loader2 className="mx-auto size-4 animate-spin text-lila-600" />}
+          </Card>
+        </div>
+      )}
     </>
   )
 }
