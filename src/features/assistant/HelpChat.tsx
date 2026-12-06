@@ -33,9 +33,10 @@ const SCREENS: Record<string, string> = {
 }
 
 /** Quick questions per role, so nobody has to think how to start. */
-const SUGGESTIONS: Record<'owner' | 'seller', string[]> = {
+const SUGGESTIONS: Record<'owner' | 'seller' | 'accountant', string[]> = {
   owner: ['¿Cómo sé cuánto me consigna Addi esta semana?', '¿Cómo ingreso una factura de un proveedor?', '¿Dónde veo cuánto IVA voy a pagar?', '¿Cómo veo para dónde se fue un producto?'],
   seller: ['¿Cómo cobro con dos medios de pago?', '¿Cómo hago una devolución?', '¿Cómo recibo un traslado?', '¿Cómo cierro la caja?'],
+  accountant: ['¿Cómo registro un pago a un proveedor?', '¿Dónde veo el saldo de cada cuenta?', '¿Cómo descargo el paquete contable del mes?', '¿Cómo hago el cruce con Sistecrédito?'],
 }
 
 async function askAssistant(input: { messages: ChatMessage[]; screen: string; name: string; role: string; branch: string }) {
@@ -179,13 +180,16 @@ export function HelpChat({ open, onClose }: { open: boolean; onClose: () => void
           <div className="flex flex-col gap-4">
             <div className="flex items-start gap-3 rounded-2xl bg-lila-50 p-4 text-sm">
               <Sparkles className="mt-0.5 size-5 shrink-0 text-lila-600" />
-              <p>
-                Hola, {user.name}. Pregúntame cómo cobrar, hacer una devolución, recibir un traslado, cerrar la caja o dónde está cada cosa.
-              </p>
+              <p>Hola, {user.name}. Pregúntame cómo cobrar, hacer una devolución, recibir un traslado, cerrar la caja o dónde está cada cosa.</p>
             </div>
             <div className="flex flex-wrap gap-2">
               {SUGGESTIONS[user.role].map(s => (
-                <button key={s} type="button" onClick={() => send(s)} className="rounded-full border border-line bg-white px-3.5 py-2 text-left text-sm text-ink-soft transition hover:border-lila-300 hover:text-ink cursor-pointer">
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => send(s)}
+                  className="rounded-full border border-line bg-white px-3.5 py-2 text-left text-sm text-ink-soft transition hover:border-lila-300 hover:text-ink cursor-pointer"
+                >
                   {s}
                 </button>
               ))}

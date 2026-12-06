@@ -9,6 +9,7 @@ import { activePromo, variantLabel } from '@/lib/pricing'
 import { Barcode as BarcodeSvg } from '@/components/Barcode'
 import { printPage } from '@/lib/external'
 import type { KardexType, Product, Variant } from '@/lib/types'
+import { ScanButton } from '@/components/CameraScanner'
 import { Badge, Button, Card, Input, Modal, PageHeader, Segmented, SkeletonRows, Stat, Table } from '@/components/ui'
 
 type Filter = 'todos' | 'bajo' | 'vencer'
@@ -61,8 +62,9 @@ export function InventoryPage() {
       </div>
       <Card>
         <div className="flex flex-wrap items-center gap-3 border-b border-line p-4">
-          <div className="w-full sm:w-72">
-            <Input placeholder="Buscar producto, marca o código…" value={q} onChange={e => setQ(e.target.value)} />
+          <div className="flex w-full gap-2 sm:w-96">
+            <Input className="flex-1" placeholder="Buscar producto, marca o código…" value={q} onChange={e => setQ(e.target.value)} />
+            <ScanButton onCode={setQ} />
           </div>
           <div className="ml-auto flex flex-wrap gap-2">
             {isOwner && filter === 'vencer' && rows.length > 0 && (
@@ -255,13 +257,17 @@ function BarcodeModal({ p, v, onClose }: { p: Product; v: Variant; onClose: () =
           </span>
         ))}
       </div>
-      <Input
-        label="Escanea o escribe el nuevo código"
-        autoFocus
-        value={code}
-        onChange={e => setCode(e.target.value.replace(/\s/g, ''))}
-        onKeyDown={e => e.key === 'Enter' && code.length >= 6 && save()}
-      />
+      <div className="flex items-end gap-2">
+        <Input
+          className="flex-1"
+          label="Escanea o escribe el nuevo código"
+          autoFocus
+          value={code}
+          onChange={e => setCode(e.target.value.replace(/\s/g, ''))}
+          onKeyDown={e => e.key === 'Enter' && code.length >= 6 && save()}
+        />
+        <ScanButton className="h-10" onCode={c => setCode(c.replace(/\s/g, ''))} />
+      </div>
       <p className="mt-2 text-xs text-ink-soft">Cuando el proveedor cambia el empaque y llega con otro código, solo lo agregas aquí. Sin crear atributos ni productos nuevos.</p>
     </Modal>
   )
@@ -336,7 +342,18 @@ function LabelsModal({ rows, onClose }: { rows: { p: Product; v: Variant }[]; on
   )
 }
 
-const emptyVariant = (productId: string): Variant => ({ id: crypto.randomUUID(), productId, name: 'Única', barcodes: [], priceRetail: 0, priceWholesale: 0, cost: 0, stock: { armenia: 0, quimbaya: 0 }, minStock: 2, lots: [] })
+const emptyVariant = (productId: string): Variant => ({
+  id: crypto.randomUUID(),
+  productId,
+  name: 'Única',
+  barcodes: [],
+  priceRetail: 0,
+  priceWholesale: 0,
+  cost: 0,
+  stock: { armenia: 0, quimbaya: 0 },
+  minStock: 2,
+  lots: [],
+})
 
 /** Create or edit a product with its variants (tones, sizes, aromas). Owner only. */
 function ProductModal({ initial, onClose }: { initial: Product | null; onClose: () => void }) {
@@ -409,9 +426,22 @@ function ProductModal({ initial, onClose }: { initial: Product | null; onClose: 
             <div key={v.id} className="rounded-2xl border border-line p-3">
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
                 <Input label="Variante (tono, tamaño…)" value={v.name} onChange={e => setV(i, { name: e.target.value })} />
-                <Input label="Código de barras" value={v.barcodes.join(', ')} onChange={e => setV(i, { barcodes: e.target.value.split(/[,\s]+/).filter(Boolean) })} />
-                <Input label="Precio detal (con IVA)" inputMode="numeric" value={v.priceRetail ? v.priceRetail.toLocaleString('es-CO') : ''} onChange={e => setV(i, { priceRetail: num(e.target.value) })} />
-                <Input label="Precio distribuidor" inputMode="numeric" value={v.priceWholesale ? v.priceWholesale.toLocaleString('es-CO') : ''} onChange={e => setV(i, { priceWholesale: num(e.target.value) })} />
+                <div className="flex items-end gap-1.5">
+                  <Input className="min-w-0 flex-1" label="Código de barras" value={v.barcodes.join(', ')} onChange={e => setV(i, { barcodes: e.target.value.split(/[,\s]+/).filter(Boolean) })} />
+                  <ScanButton className="h-10 shrink-0 px-2.5" onCode={c => setV(i, { barcodes: [...new Set([...v.barcodes, c.trim()])] })} />
+                </div>
+                <Input
+                  label="Precio detal (con IVA)"
+                  inputMode="numeric"
+                  value={v.priceRetail ? v.priceRetail.toLocaleString('es-CO') : ''}
+                  onChange={e => setV(i, { priceRetail: num(e.target.value) })}
+                />
+                <Input
+                  label="Precio distribuidor"
+                  inputMode="numeric"
+                  value={v.priceWholesale ? v.priceWholesale.toLocaleString('es-CO') : ''}
+                  onChange={e => setV(i, { priceWholesale: num(e.target.value) })}
+                />
                 <Input label="Costo (sin IVA)" inputMode="numeric" value={v.cost ? v.cost.toLocaleString('es-CO') : ''} onChange={e => setV(i, { cost: num(e.target.value) })} />
                 <Input label="Mínimo por sede" inputMode="numeric" value={String(v.minStock)} onChange={e => setV(i, { minStock: num(e.target.value) })} />
               </div>

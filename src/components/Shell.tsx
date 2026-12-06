@@ -2,6 +2,8 @@ import { useState, type ReactNode } from 'react'
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import {
   ArrowLeftRight,
+  Building2,
+  Coins,
   ClipboardList,
   DatabaseZap,
   FileSpreadsheet,
@@ -40,20 +42,20 @@ import { Segmented, cx } from './ui'
 import { HelpChat } from '@/features/assistant/HelpChat'
 import { TelegramPanel } from '@/features/notifications/TelegramPanel'
 import { useNotifications } from '@/features/notifications/notifications'
-import type { BranchId } from '@/lib/types'
+import type { BranchId, Role } from '@/lib/types'
 
-type NavItem = { to: string; label: string; icon: ReactNode; ownerOnly?: boolean }
+type NavItem = { to: string; label: string; icon: ReactNode; roles?: Role[] }
 type NavGroup = { title: string; items: NavItem[] }
 
 const nav: NavGroup[] = [
   {
     title: 'Día a día',
     items: [
-      { to: '/panel', label: 'Panel', icon: <BarChart3 className="size-5" />, ownerOnly: true },
-      { to: '/caja', label: 'Vender', icon: <ScanBarcode className="size-5" /> },
+      { to: '/panel', label: 'Panel', icon: <BarChart3 className="size-5" />, roles: ['owner'] },
+      { to: '/caja', label: 'Vender', icon: <ScanBarcode className="size-5" />, roles: ['owner', 'seller'] },
       { to: '/ventas', label: 'Ventas', icon: <ReceiptText className="size-5" /> },
-      { to: '/cotizaciones', label: 'Cotizaciones', icon: <FileText className="size-5" /> },
-      { to: '/pedidos-web', label: 'Pedidos web', icon: <Globe className="size-5" /> },
+      { to: '/cotizaciones', label: 'Cotizaciones', icon: <FileText className="size-5" />, roles: ['owner', 'seller'] },
+      { to: '/pedidos-web', label: 'Pedidos web', icon: <Globe className="size-5" />, roles: ['owner', 'seller'] },
       { to: '/cierre', label: 'Caja y cierre', icon: <Vault className="size-5" /> },
       { to: '/clientes', label: 'Clientes y fiados', icon: <BookUser className="size-5" /> },
     ],
@@ -62,30 +64,32 @@ const nav: NavGroup[] = [
     title: 'Inventario',
     items: [
       { to: '/inventario', label: 'Inventario', icon: <Boxes className="size-5" /> },
-      { to: '/traslados', label: 'Traslados', icon: <ArrowLeftRight className="size-5" /> },
-      { to: '/conteos', label: 'Conteos', icon: <ClipboardList className="size-5" /> },
-      { to: '/compras', label: 'Compras', icon: <Truck className="size-5" />, ownerOnly: true },
-      { to: '/sugerido', label: 'Sugerido de compra', icon: <PackageSearch className="size-5" />, ownerOnly: true },
+      { to: '/traslados', label: 'Traslados', icon: <ArrowLeftRight className="size-5" />, roles: ['owner', 'seller'] },
+      { to: '/conteos', label: 'Conteos', icon: <ClipboardList className="size-5" />, roles: ['owner', 'seller'] },
+      { to: '/compras', label: 'Compras', icon: <Truck className="size-5" />, roles: ['owner', 'accountant'] },
+      { to: '/proveedores', label: 'Proveedores', icon: <Building2 className="size-5" />, roles: ['owner', 'accountant'] },
+      { to: '/sugerido', label: 'Sugerido de compra', icon: <PackageSearch className="size-5" />, roles: ['owner'] },
     ],
   },
   {
     title: 'Dinero',
     items: [
-      { to: '/por-cobrar', label: 'Addi y Sistecrédito', icon: <CalendarClock className="size-5" />, ownerOnly: true },
-      { to: '/bancos', label: 'Bancos', icon: <Landmark className="size-5" />, ownerOnly: true },
+      { to: '/cuentas', label: 'Cuentas y dinero', icon: <Coins className="size-5" />, roles: ['owner', 'accountant'] },
+      { to: '/por-cobrar', label: 'Addi y Sistecrédito', icon: <CalendarClock className="size-5" />, roles: ['owner', 'accountant'] },
+      { to: '/bancos', label: 'Bancos', icon: <Landmark className="size-5" />, roles: ['owner', 'accountant'] },
       { to: '/gastos', label: 'Gastos', icon: <Wallet className="size-5" /> },
-      { to: '/nomina', label: 'Nómina electrónica', icon: <UsersRound className="size-5" />, ownerOnly: true },
-      { to: '/reportes', label: 'Reportes', icon: <FileSpreadsheet className="size-5" />, ownerOnly: true },
-      { to: '/impuestos', label: 'Impuestos (IVA)', icon: <Percent className="size-5" />, ownerOnly: true },
-      { to: '/contabilidad', label: 'Contabilidad', icon: <BookOpenCheck className="size-5" />, ownerOnly: true },
+      { to: '/nomina', label: 'Nómina electrónica', icon: <UsersRound className="size-5" />, roles: ['owner', 'accountant'] },
+      { to: '/reportes', label: 'Reportes', icon: <FileSpreadsheet className="size-5" />, roles: ['owner', 'accountant'] },
+      { to: '/impuestos', label: 'Impuestos (IVA)', icon: <Percent className="size-5" />, roles: ['owner', 'accountant'] },
+      { to: '/contabilidad', label: 'Contabilidad', icon: <BookOpenCheck className="size-5" />, roles: ['owner', 'accountant'] },
     ],
   },
   {
     title: 'Sistema',
     items: [
-      { to: '/auditoria', label: 'Auditoría', icon: <ShieldAlert className="size-5" />, ownerOnly: true },
-      { to: '/importar', label: 'Traer datos de Alegra', icon: <DatabaseZap className="size-5" />, ownerOnly: true },
-      { to: '/configuracion', label: 'Configuración', icon: <Settings className="size-5" />, ownerOnly: true },
+      { to: '/auditoria', label: 'Auditoría', icon: <ShieldAlert className="size-5" />, roles: ['owner', 'accountant'] },
+      { to: '/importar', label: 'Traer datos de Alegra', icon: <DatabaseZap className="size-5" />, roles: ['owner'] },
+      { to: '/configuracion', label: 'Configuración', icon: <Settings className="size-5" />, roles: ['owner'] },
     ],
   },
 ]
@@ -100,7 +104,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const [help, setHelp] = useState(false)
   const [bell, setBell] = useState(false)
   const unread = useNotifications(s => s.unread)
-  const groups = nav.map(g => ({ ...g, items: g.items.filter(n => isOwner || !n.ownerOnly) })).filter(g => g.items.length)
+  const groups = nav.map(g => ({ ...g, items: g.items.filter(n => !n.roles || (user && n.roles.includes(user.role))) })).filter(g => g.items.length)
 
   const sidebar = (
     <nav className="flex h-full flex-col p-3">
@@ -166,7 +170,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <button className="shrink-0 rounded-lg p-2 hover:bg-muted lg:hidden" onClick={() => setOpen(true)} aria-label="Abrir menú">
             <Menu className="size-5" />
           </button>
-          {isOwner ? (
+          {user?.role !== 'seller' ? (
             <Segmented<BranchId>
               size="sm"
               className="shrink-0"
@@ -209,7 +213,7 @@ export function Shell({ children }: { children: ReactNode }) {
             )}
             <div className="hidden text-right sm:block">
               <div className="text-sm font-bold leading-tight">{user?.name}</div>
-              <div className="text-xs text-ink-soft">{isOwner ? 'Dueña' : 'Vendedora'}</div>
+              <div className="text-xs text-ink-soft">{isOwner ? 'Dueña' : user?.role === 'accountant' ? 'Contadora' : 'Vendedora'}</div>
             </div>
             <button
               onClick={() => {

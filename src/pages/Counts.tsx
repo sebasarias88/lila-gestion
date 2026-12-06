@@ -8,6 +8,7 @@ import { branchName, dateTime } from '@/lib/format'
 import type { BranchId, InventoryCount } from '@/lib/types'
 import { Badge, Button, Card, Empty, Input, Modal, PageHeader, Select, SkeletonRows, Table } from '@/components/ui'
 import { PinDialog } from '@/components/PinDialog'
+import { ScanButton } from '@/components/CameraScanner'
 
 const userName = (id: string | null) => staticData.users.find(u => u.id === id)?.name ?? '—'
 
@@ -145,8 +146,8 @@ function CountSheet({ count, onClose }: { count: InventoryCount; onClose: () => 
   const [counted, setCounted] = useState<Record<string, number>>({})
   const [scan, setScan] = useState('')
   const submit = useAction(api.submitCount, [qk.counts, qk.audit])
-  const onScan = async () => {
-    const hit = await api.findByCode(scan)
+  const onScan = async (code = scan) => {
+    const hit = await api.findByCode(code)
     if (hit && count.lines.some(l => l.variantId === hit.variant.id)) {
       setCounted(c => ({ ...c, [hit.variant.id]: (c[hit.variant.id] ?? 0) + 1 }))
       toast.success(`+1 ${hit.variant.name}`, { duration: 800 })
@@ -173,16 +174,19 @@ function CountSheet({ count, onClose }: { count: InventoryCount; onClose: () => 
         </Button>
       }
     >
-      <div className="relative mb-3">
-        <ScanBarcode className="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-lila-500" />
-        <input
-          autoFocus
-          value={scan}
-          onChange={e => setScan(e.target.value)}
-          onKeyDown={e => e.key === 'Enter' && onScan()}
-          placeholder="Escanea cada unidad (suma 1) o escribe la cantidad abajo…"
-          className="h-11 w-full rounded-xl border-2 border-lila-200 pr-3 pl-11 font-semibold outline-none focus:border-lila-500"
-        />
+      <div className="mb-3 flex gap-2">
+        <div className="relative flex-1">
+          <ScanBarcode className="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-lila-500" />
+          <input
+            autoFocus
+            value={scan}
+            onChange={e => setScan(e.target.value)}
+            onKeyDown={e => e.key === 'Enter' && onScan()}
+            placeholder="Escanea cada unidad (suma 1) o escribe la cantidad abajo…"
+            className="h-11 w-full rounded-xl border-2 border-lila-200 pr-3 pl-11 font-semibold outline-none focus:border-lila-500"
+          />
+        </div>
+        <ScanButton className="h-11" onCode={c => onScan(c)} />
       </div>
       <div className="space-y-2">
         {count.lines.map(l => (

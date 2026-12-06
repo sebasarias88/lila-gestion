@@ -1,7 +1,10 @@
 import { useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
-import { Check, Download, Info, RotateCcw } from 'lucide-react'
+import { Check, Download, FileSpreadsheet, Info, RotateCcw } from 'lucide-react'
 import { useBooks } from '@/features/accounting/useBooks'
+import { useLedger } from '@/features/accounting/useLedger'
+import { buildPackage } from '@/features/accounting/exportPackage'
+import { usePayroll } from '@/lib/queries'
 import { ScopeBanner, ScopeToggle } from '@/features/accounting/ScopeToggle'
 import { statements, trialBalance, usePucOverrides, type AccountKey, type JournalEntry } from '@/lib/accounting'
 import { dateOnly, money } from '@/lib/format'
@@ -78,6 +81,7 @@ export function AccountingPage() {
         subtitle="Cada venta, compra, gasto, abono, consignación de Addi y recaudo genera solo su asiento con cuentas del PUC. La contadora puede revisar y exportar todo."
         actions={
           <div className="flex flex-wrap gap-2">
+            <ExportPackageButton />
             <ScopeToggle />
             <Segmented<Period>
               value={period}
@@ -414,5 +418,80 @@ function PucEditor() {
         ))}
       </div>
     </Card>
+  )
+}
+
+/** One Excel with everything of a month for the accountant: sales, notes, purchases, payments, accounts, closings, payroll, journal. */
+function ExportPackageButton() {
+  const books = useBooks()
+  const ledger = useLedger()
+  const payroll = usePayroll()
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const now = new Date()
+  const months = Array.from({ length: 6 }, (_, i) => new Date(now.getFullYear(), now.getMonth() - i, 1))
+  const [month, setMonth] = useState(months[0].toISOString())
+  const label = (d: Date) => d.toLocaleDateString('es-CO', { month: 'long', year: 'numeric' }).replace(' de ', ' ')
+  const loading = books.loading || ledger.loading || payroll.isLoading
+  const run = async () => {
+    const start = new Date(month)
+    const end = new Date(start.getFullYear(), start.getMonth() + 1, 1)
+    setBusy(true)
+    try {
+      await buildPackage({
+        from: start.toISOString(),
+        to: end.toISOString(),
+        label: label(start),
+        sales: books.sales,
+        purchases: books.purchases,
+        expenses: books.expenses,
+        supplierPayments: books.supplierPayments,
+        suppliers: books.suppliers,
+        customers: books.customers,
+        credit: books.credit,
+        collections: books.collections,
+        receivables: books.receivables,
+        settlements: books.settlements,
+        moneyMoves: books.moneyMoves,
+        sessions: books.sessions,
+        payroll: payroll.data,
+        ledger: ledger.lines,
+        journal: books.journal,
+        puc: books.puc,
+      })
+      toast.success('Paquete descargado: un Excel con una hoja por tema')
+      setOpen(false)
+    } catch (e) {
+      toast.error(`No se pudo generar el Excel: ${(e as Error).message}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <>
+      <Button variant="secondary" icon={<FileSpreadsheet className="size-4" />} onClick={() => setOpen(true)}>
+        Paquete para la contadora
+      </Button>
+      {open && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 sm:items-center" onMouseDown={() => setOpen(false)}>
+          <div onMouseDown={e => e.stopPropagation()} className="w-full max-w-md space-y-4 rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-3xl">
+            <div className="text-lg font-extrabold">Paquete contable del mes</div>
+            <p className="text-sm text-ink-soft">
+              Un Excel con todo el mes: ventas, notas crédito, compras con fletes, pagos a proveedores y de dónde salió la plata, gastos, movimientos de cada cuenta, cierres de caja, fiados, Addi y
+              Sistecrédito, nómina, libro diario y balance de prueba.
+            </p>
+            <Select value={month} onChange={setMonth} options={months.map(m => ({ value: m.toISOString(), label: label(m) }))} />
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" onClick={() => setOpen(false)}>
+                Cancelar
+              </Button>
+              <Button icon={<Download className="size-4" />} loading={busy || loading} onClick={run}>
+                Descargar Excel
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   )
 }

@@ -1,3 +1,4 @@
+import { DEFAULT_QUOTE_MESSAGE } from '../../src/lib/quoteMessage'
 import type { Account, Branch, InvoicingSettings, PaymentMethod, Product } from '../../src/lib/types'
 
 /**
@@ -10,6 +11,7 @@ export const defaultAccounts: Account[] = [
   { id: 'bancolombia', name: 'Bancolombia', type: 'banco' },
   { id: 'nequi', name: 'Nequi', type: 'billetera' },
   { id: 'daviplata', name: 'Daviplata', type: 'billetera' },
+  { id: 'caja-contadora', name: 'Caja de la contadora', type: 'caja' },
 ]
 
 const pm = (id: string, name: string, kind: PaymentMethod['kind'], accountId: string | null, extra: Partial<PaymentMethod> = {}): PaymentMethod => ({
@@ -38,6 +40,8 @@ export const defaultPaymentMethods: PaymentMethod[] = [
   pm('sumaspay', 'SumasPay', 'entidad', 'bancolombia', { payoutDays: 1 }),
   pm('fiado', 'Fiado (crédito)', 'fiado', null),
   pm('wompi', 'Wompi (web)', 'inmediato', 'bancolombia'),
+  pm('saldo', 'Saldo a favor del cliente', 'fiado', null),
+  pm('proveedor', 'Consignación directa a proveedor', 'inmediato', null),
 ]
 
 export const defaultBranches: Branch[] = [
@@ -56,6 +60,7 @@ export const defaultInvoicing: InvoicingSettings = {
   validUntil: '',
   posEnabled: false,
   internalEnabled: false,
+  quoteMessage: DEFAULT_QUOTE_MESSAGE,
 }
 
 /** Free-priced service line used for shipping and deliveries. */

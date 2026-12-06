@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import toast from 'react-hot-toast'
 import { Camera, Plus, Wallet } from 'lucide-react'
-import { api, staticData } from '@/lib/backend'
+import { api, mode, staticData } from '@/lib/backend'
 import { qk, useAction, useExpenses } from '@/lib/queries'
 import { useCurrentUser } from '@/lib/session'
 import { branchName, dateTime, money } from '@/lib/format'
 import { Badge, Button, Card, Empty, Input, Modal, MoneyInput, PageHeader, Select, SkeletonRows, Table } from '@/components/ui'
 
-const categories = ['Nómina', 'Arriendo', 'Servicios públicos', 'Insumos', 'Transporte', 'Publicidad', 'Comisiones', 'Mantenimiento', 'Otros']
+const categories = ['Nómina', 'Arriendo', 'Servicios públicos', 'Insumos', 'Fletes', 'Transporte', 'Publicidad', 'Comisiones', 'Mantenimiento', 'Otros']
 
 export function ExpensesPage() {
   const { branch, isOwner } = useCurrentUser()
@@ -80,9 +80,11 @@ export function ExpensesPage() {
 }
 
 function ExpenseModal({ onClose }: { onClose: () => void }) {
-  const { user, branch, isOwner } = useCurrentUser()
-  const [category, setCategory] = useState(isOwner ? 'Nómina' : 'Insumos')
+  const { user, branch } = useCurrentUser()
+  const isOwner = user?.role !== 'seller'
+  const [category, setCategory] = useState('Insumos')
   const [description, setDescription] = useState('')
+  const [saleRef, setSaleRef] = useState('')
   const [amount, setAmount] = useState(0)
   const [accountId, setAccountId] = useState(`caja-${branch}`)
   const create = useAction(api.createExpense, [qk.expenses, qk.audit, ['cash']])
@@ -97,9 +99,22 @@ function ExpenseModal({ onClose }: { onClose: () => void }) {
           disabled={!description || !amount}
           loading={create.isPending}
           onClick={async () => {
-            await create.mutateAsync({ category, description, amount, tax: 0, branch, accountId, userId: user!.id })
-            toast.success('Gasto registrado')
-            onClose()
+            try {
+              await create.mutateAsync({
+                category,
+                description,
+                amount,
+                tax: 0,
+                branch,
+                accountId,
+                userId: user!.id,
+                ...(category === 'Fletes' && saleRef.trim() ? { saleRef: saleRef.trim().toUpperCase() } : {}),
+              })
+              toast.success('Gasto registrado')
+              onClose()
+            } catch (e) {
+              toast.error((e as Error).message)
+            }
           }}
         >
           Guardar gasto
@@ -108,7 +123,21 @@ function ExpenseModal({ onClose }: { onClose: () => void }) {
     >
       <div className="space-y-3">
         <Select label="Categoría" value={category} onChange={setCategory} options={categories.filter(c => isOwner || !['Nómina', 'Arriendo'].includes(c)).map(c => ({ value: c, label: c }))} />
-        <Input label="Descripción" placeholder="Ej: rollo de papel térmico" value={description} onChange={e => setDescription(e.target.value)} />
+        <Input
+          label="Descripción"
+          placeholder={category === 'Fletes' ? 'Ej: envío Servientrega a Pereira' : 'Ej: rollo de papel térmico'}
+          value={description}
+          onChange={e => setDescription(e.target.value)}
+        />
+        {category === 'Fletes' && (
+          <Input
+            label="Venta o cliente del envío (opcional)"
+            placeholder="Ej: LG1234"
+            value={saleRef}
+            onChange={e => setSaleRef(e.target.value)}
+            hint="Los fletes de compras a proveedores se registran en la compra y se suman al costo de los productos."
+          />
+        )}
         <MoneyInput label="Valor" value={amount} onChange={setAmount} />
         <Select
           label="Pagado desde"
@@ -116,12 +145,14 @@ function ExpenseModal({ onClose }: { onClose: () => void }) {
           onChange={setAccountId}
           options={staticData.accounts.filter(a => isOwner || a.id === `caja-${branch}`).map(a => ({ value: a.id, label: a.name }))}
         />
-        <button
-          className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-line py-4 text-sm font-bold text-ink-soft hover:border-lila-300 cursor-pointer"
-          onClick={() => toast('En el sistema real se toma la foto del soporte con el celular.', { icon: '📸' })}
-        >
-          <Camera className="size-4" /> Foto del soporte
-        </button>
+        {mode === 'demo' && (
+          <button
+            className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-line py-4 text-sm font-bold text-ink-soft hover:border-lila-300 cursor-pointer"
+            onClick={() => toast('En el sistema real se toma la foto del soporte con el celular.', { icon: '📸' })}
+          >
+            <Camera className="size-4" /> Foto del soporte
+          </button>
+        )}
       </div>
     </Modal>
   )

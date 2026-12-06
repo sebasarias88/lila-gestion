@@ -132,7 +132,7 @@ export const subscribeAlerts = (fn: AlertListener) => {
 }
 
 /** Settings changes refresh the cached settings before the screen updates. */
-const SETTINGS_OPS = new Set(['updatePaymentMethod', 'addAccount', 'updateUser', 'createUser', 'updateInvoicing', 'updateBranch'])
+const SETTINGS_OPS = new Set(['updatePaymentMethod', 'addAccount', 'updateAccount', 'updateUser', 'createUser', 'updateInvoicing', 'updateBranch'])
 
 type DemoApi = typeof demoApi
 

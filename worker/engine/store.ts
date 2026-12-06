@@ -12,7 +12,7 @@ export const COLLECTIONS = {
   sales: { at: o => o.createdAt, branch: o => o.branch, status: o => o.dianStatus, ref: o => o.number },
   quotes: { at: o => o.createdAt, status: o => o.status, ref: o => o.number },
   transfers: { at: o => o.createdAt, status: o => o.status, ref: o => o.number },
-  purchases: { at: o => o.createdAt, branch: o => o.branch, ref: o => o.invoiceNumber },
+  purchases: { at: o => o.createdAt, branch: o => o.branch, status: o => o.status ?? 'pagada', ref: o => o.supplierId ?? o.invoiceNumber },
   expenses: { at: o => o.at, branch: o => o.branch, ref: o => o.category },
   receivables: { at: o => o.dueDate, status: o => o.status, ref: o => o.saleId },
   credit_movements: { at: o => o.at, branch: o => o.branch, status: o => o.type, ref: o => o.customerId },
@@ -26,6 +26,10 @@ export const COLLECTIONS = {
   bank_lines: { at: o => o.date, ref: o => o.matchedWith ?? null },
   employees: { branch: o => o.branch },
   payroll_runs: { at: o => o.createdAt, ref: o => o.period },
+  suppliers: { status: o => (o.active ? 'activo' : 'inactivo'), ref: o => o.nit },
+  supplier_payments: { at: o => o.at, ref: o => o.supplierId },
+  money_moves: { at: o => o.at, branch: o => o.branch, status: o => o.kind },
+  settlements: { at: o => o.at, ref: o => o.methodId },
 } satisfies Record<string, Columns>
 
 export type Collection = keyof typeof COLLECTIONS

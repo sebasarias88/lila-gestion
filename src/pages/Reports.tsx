@@ -235,6 +235,76 @@ export function ReportsPage() {
           </ul>
         </Card>
       </div>
+      <FreightReport from={from} />
     </>
+  )
+}
+
+/** Freight in both directions: what came with supplier purchases and what was charged to or paid for customers, with where the money came from. */
+function FreightReport({ from }: { from: string }) {
+  const sales = useSales()
+  const purchases = usePurchases()
+  const expenses = useExpenses()
+  const accountName = (id?: string | null) => staticData.accounts.find(a => a.id === id)?.name ?? '—'
+  const rows = useMemo(() => {
+    const out: { at: string; kind: string; ref: string; detail: string; amount: number; source: string }[] = []
+    for (const p of purchases.data ?? [])
+      if (p.freight && p.createdAt >= from)
+        out.push({
+          at: p.createdAt,
+          kind: 'Compra a proveedor',
+          ref: p.invoiceNumber,
+          detail: `${p.supplier}${p.freight.carrier ? ` · ${p.freight.carrier}` : ''} · ${money(
+            p.freight.amount /
+              Math.max(
+                1,
+                p.lines.reduce((a, l) => a + l.qty, 0),
+              ),
+          )} por unidad`,
+          amount: -p.freight.amount,
+          source: p.freight.paidTo === 'proveedor' ? 'En la factura del proveedor' : accountName(p.freight.accountId),
+        })
+    for (const s of sales.data ?? [])
+      for (const l of s.lines)
+        if (l.variantId === 'p-fletes-v1' && s.createdAt >= from)
+          out.push({ at: s.createdAt, kind: 'Cobrado al cliente', ref: s.number, detail: l.note || 'Fletes y domicilios', amount: l.unitPrice * l.qty, source: 'En la venta' })
+    for (const e of expenses.data ?? [])
+      if (e.category === 'Fletes' && e.at >= from)
+        out.push({ at: e.at, kind: 'Envío pagado por Lila', ref: e.saleRef ?? '', detail: e.description, amount: -e.amount, source: accountName(e.accountId) })
+    return out.sort((a, b) => b.at.localeCompare(a.at))
+  }, [sales.data, purchases.data, expenses.data, from])
+  const sum = (k: string) => rows.filter(r => r.kind === k).reduce((a, r) => a + Math.abs(r.amount), 0)
+  return (
+    <Card className="mt-6">
+      <div className="border-b border-line p-4">
+        <div className="font-extrabold">Fletes</div>
+        <div className="mt-2 grid gap-2 text-sm sm:grid-cols-3">
+          <div>
+            Compras a proveedores: <b className="tabular">{money(sum('Compra a proveedor'))}</b> <span className="text-xs text-ink-soft">(ya sumado al costo)</span>
+          </div>
+          <div>
+            Cobrado a clientes: <b className="tabular">{money(sum('Cobrado al cliente'))}</b>
+          </div>
+          <div>
+            Envíos pagados por Lila: <b className="tabular">{money(sum('Envío pagado por Lila'))}</b>
+          </div>
+        </div>
+      </div>
+      <Table head={['Fecha', 'Tipo', 'Documento', 'Detalle', 'De dónde salió', 'Valor']}>
+        {rows.slice(0, 150).map((r, i) => (
+          <tr key={i}>
+            <td className="px-4 py-2 text-ink-soft">{dateOnly(r.at)}</td>
+            <td className="px-4 py-2">
+              <Badge tone={r.amount > 0 ? 'ok' : 'gray'}>{r.kind}</Badge>
+            </td>
+            <td className="px-4 py-2">{r.ref}</td>
+            <td className="px-4 py-2">{r.detail}</td>
+            <td className="px-4 py-2">{r.source}</td>
+            <td className={`px-4 py-2 text-right font-bold tabular ${r.amount > 0 ? 'text-ok' : ''}`}>{money(Math.abs(r.amount))}</td>
+          </tr>
+        ))}
+      </Table>
+      {!rows.length && <p className="p-4 text-sm text-ink-soft">Sin fletes en este periodo.</p>}
+    </Card>
   )
 }
