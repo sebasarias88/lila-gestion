@@ -508,6 +508,53 @@ export const ops = {
     await s.commit()
     return { products: products.length, newVariants: created }
   },
+  /**
+   * Opening stock (from Alegra's "Valor de inventario" per warehouse). It SETS the quantity of each
+   * product in each branch (loading the same file twice gives the same result) and writes the
+   * difference in the kardex as "inicial". With a cost, the average cost from Alegra replaces the one
+   * of the catalog.
+   */
+  async loadStock(ctx: Ctx, lines: { variantId: string; branch: BranchId; qty: number; cost?: number }[]) {
+    ownerOnly(ctx)
+    if (!Array.isArray(lines) || lines.length > 300) fail('Envía máximo 300 líneas por vez')
+    const s = ctx.store
+    const ids = [...new Set(lines.map(l => l.variantId))]
+    const current = new Map<string, number>()
+    for (let i = 0; i < ids.length; i += 90) {
+      const part = ids.slice(i, i + 90)
+      const rows = await s.db
+        .prepare(`SELECT variant_id, branch, qty FROM stock WHERE variant_id IN (${part.map(() => '?').join(',')})`)
+        .bind(...part)
+        .all<{ variant_id: string; branch: BranchId; qty: number }>()
+      for (const r of rows.results) current.set(`${r.variant_id}|${r.branch}`, r.qty)
+    }
+    const touched = new Map<string, Product>()
+    let moved = 0
+    for (const l of lines) {
+      const found = await s.findVariant(l.variantId)
+      if (!found || found.product.isService) continue
+      const qty = Math.max(0, Math.round(l.qty))
+      if (!current.has(`${l.variantId}|armenia`) && !current.has(`${l.variantId}|quimbaya`)) {
+        s.initStock(l.variantId, {})
+        current.set(`${l.variantId}|armenia`, 0)
+        current.set(`${l.variantId}|quimbaya`, 0)
+      }
+      const before = current.get(`${l.variantId}|${l.branch}`) ?? 0
+      if (qty !== before) {
+        s.moveStock(l.variantId, l.branch, qty - before, 'inicial', 'Inventario inicial (Alegra)', ctx.user.id)
+        current.set(`${l.variantId}|${l.branch}`, qty)
+        moved++
+      }
+      if (l.cost && l.cost > 0 && Math.round(l.cost) !== found.variant.cost) {
+        found.variant.cost = Math.round(l.cost)
+        touched.set(found.product.id, found.product)
+      }
+    }
+    touched.forEach(p => s.put('products', p))
+    s.log(ctx.user.id, null, 'Inventario inicial cargado', `${lines.length} líneas, ${moved} cantidades cambiadas, ${touched.size} costos actualizados`)
+    await s.commit()
+    return { moved, costs: touched.size }
+  },
   kardex: (ctx: Ctx, variantId: string) => ctx.store.all<KardexEntry>('kardex', { ref: variantId }),
 
   // ── Sales ──────────────────────────────────────────────────

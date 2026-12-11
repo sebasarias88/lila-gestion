@@ -1,11 +1,13 @@
 import { useRef, useState } from 'react'
 import toast from 'react-hot-toast'
 import { AlertTriangle, CheckCircle2, FileUp, Loader2, PackageOpen, Upload } from 'lucide-react'
-import { Badge, Button, Card, PageHeader, Table } from '@/components/ui'
+import { Badge, Button, Card, PageHeader, Segmented, Table } from '@/components/ui'
 import { api, mode } from '@/lib/backend'
-import { qk } from '@/lib/queries'
+import { qk, useProducts } from '@/lib/queries'
 import { useQueryClient } from '@tanstack/react-query'
-import { convertAlegraItems, rowsToObjects, type AlegraImport } from '@/features/import/alegra'
+import { convertAlegraItems, readStockRows, rowsToObjects, variantIdsOf, type AlegraImport, type StockFile, type StockRow } from '@/features/import/alegra'
+import { downloadCsv } from '@/lib/csv'
+import type { BranchId } from '@/lib/types'
 import { money } from '@/lib/format'
 
 type FileInfo = { name: string; rows: number; columns: string[] }
@@ -13,7 +15,7 @@ type FileInfo = { name: string; rows: number; columns: string[] }
 const SAMPLE = {
   products: 1801,
   priceLists: ['DETAL', 'DISTRIBUIDOR'],
-  warehouses: ['ARMENIA', 'ARMENIA 2 (sede cerrada)', 'QUIMBAYA'],
+  warehouses: ['ARMENIA (sede cerrada)', 'ARMENIA 2', 'QUIMBAYA'],
   receivables: { docs: 12, total: 1903185 },
   payables: { docs: 10, total: 17131120 },
 }
@@ -291,7 +293,7 @@ function RealImport() {
                 <div className="mt-1 max-h-32 overflow-auto text-xs text-ink-soft">{data.noTax.join(' · ')}</div>
               </div>
             )}
-            <p className="text-xs text-ink-soft">Las existencias se cargan aparte con el reporte de inventario por bodega.</p>
+            <p className="text-xs text-ink-soft">Las existencias se cargan abajo, con el reporte de inventario por bodega.</p>
             {done ? (
               <Badge tone="ok">Importación terminada</Badge>
             ) : (
@@ -303,6 +305,261 @@ function RealImport() {
           </Card>
         </div>
       )}
+      <StockImport />
     </>
+  )
+}
+
+type Target = BranchId | 'skip'
+type Loaded = { file: string; data: StockFile; target: Target }
+type Line = { variantId: string; branch: BranchId; qty: number; cost: number; name: string }
+
+/**
+ * Opening stock. Each file is Alegra's "Valor de inventario" filtered by one warehouse; the owner says
+ * to which branch it goes (two warehouses can go to the same branch: they add up). Only active items
+ * of Alegra are loaded by default; inactive duplicates that still show units are listed apart.
+ */
+function StockImport() {
+  const ref = useRef<HTMLInputElement>(null)
+  const qc = useQueryClient()
+  const products = useProducts()
+  const [files, setFiles] = useState<Loaded[]>([])
+  const [reading, setReading] = useState(false)
+  const [withInactive, setWithInactive] = useState(false)
+  const [withCost, setWithCost] = useState(true)
+  const [plan, setPlan] = useState<{ lines: Line[]; unmatched: StockRow[]; inactive: (StockRow & { warehouse: string })[]; negatives: (StockRow & { warehouse: string })[]; zeroed: number } | null>(
+    null,
+  )
+  const [progress, setProgress] = useState<number | null>(null)
+  const [done, setDone] = useState<{ moved: number; costs: number } | null>(null)
+
+  const read = async (list: FileList) => {
+    setReading(true)
+    setDone(null)
+    try {
+      const { readSheet } = await import('read-excel-file/browser')
+      const added: Loaded[] = []
+      for (const file of Array.from(list)) {
+        const data = readStockRows((await readSheet(file)) as unknown[][])
+        added.push({ file: file.name, data, target: 'skip' })
+      }
+      setFiles(fs => {
+        const all = [...fs.filter(f => !added.some(a => a.data.warehouse === f.data.warehouse)), ...added]
+        // ARMENIA 2 is the store that stays open; the old ARMENIA warehouse was closed.
+        return all.map(f => ({
+          ...f,
+          target: f.target !== 'skip' ? f.target : f.data.warehouse.toUpperCase().includes('QUIMBAYA') ? 'quimbaya' : f.data.warehouse.toUpperCase() === 'ARMENIA 2' ? 'armenia' : 'skip',
+        }))
+      })
+      setPlan(null)
+    } catch (err) {
+      toast.error((err as Error).message || 'No se pudo leer el archivo')
+    } finally {
+      setReading(false)
+    }
+  }
+
+  const prepare = () =>
+    buildPlan().catch(err => {
+      toast.error((err as Error).message || 'No se pudo revisar el inventario')
+    })
+
+  const buildPlan = async () => {
+    const catalog = products.data ?? []
+    const byId = new Map(catalog.flatMap(p => p.variants.map(v => [v.id, { p, v }] as const)))
+    const byCode = new Map(catalog.flatMap(p => p.variants.flatMap(v => v.barcodes.map(c => [c, { p, v }] as const))))
+    const sum = new Map<string, Line>()
+    const unmatched: StockRow[] = []
+    const inactive: (StockRow & { warehouse: string })[] = []
+    const negatives: (StockRow & { warehouse: string })[] = []
+    // Every product of the catalog starts at 0 in the branches being loaded, so what is not in the files ends at 0.
+    const branches = [...new Set(files.filter(f => f.target !== 'skip').map(f => f.target as BranchId))]
+    for (const b of branches) for (const [id, { p, v }] of byId) if (!p.isService) sum.set(`${id}|${b}`, { variantId: id, branch: b, qty: 0, cost: 0, name: `${p.name} ${v.name}` })
+    for (const f of files) {
+      if (f.target === 'skip') continue
+      for (const r of f.data.rows) {
+        if (!r.active) {
+          if (r.qty !== 0) inactive.push({ ...r, warehouse: f.data.warehouse })
+          if (!withInactive) continue
+        }
+        if (r.qty < 0) negatives.push({ ...r, warehouse: f.data.warehouse })
+        let hit = null
+        for (const id of await variantIdsOf(r.name)) if (byId.has(id)) hit = byId.get(id)!
+        if (!hit && /^\d{8,}$/.test(r.reference)) hit = byCode.get(r.reference) ?? null
+        if (!hit) {
+          if (r.qty > 0 && r.active) unmatched.push(r)
+          continue
+        }
+        const key = `${hit.v.id}|${f.target}`
+        const cur = sum.get(key)
+        if (!cur) continue // services (fletes) have no stock
+        cur.qty += Math.max(0, r.qty)
+        if (r.active && r.cost > 0) cur.cost = r.cost
+      }
+    }
+    const lines = [...sum.values()]
+    setPlan({ lines, unmatched, inactive, negatives, zeroed: lines.filter(l => l.qty === 0).length })
+  }
+
+  const run = async () => {
+    if (!plan) return
+    setProgress(0)
+    let moved = 0
+    let costs = 0
+    try {
+      const lines = plan.lines.map(l => ({ variantId: l.variantId, branch: l.branch, qty: l.qty, ...(withCost && l.cost ? { cost: l.cost } : {}) }))
+      for (let i = 0; i < lines.length; i += 250) {
+        const r = await api.loadStock(lines.slice(i, i + 250))
+        moved += r.moved
+        costs += r.costs
+        setProgress(Math.min(100, Math.round(((i + 250) / lines.length) * 100)))
+      }
+      await qc.invalidateQueries({ queryKey: qk.products })
+      setDone({ moved, costs })
+      toast.success('Inventario cargado')
+    } catch (err) {
+      toast.error((err as Error).message)
+    } finally {
+      setProgress(null)
+    }
+  }
+
+  const units = (b: BranchId) => plan?.lines.filter(l => l.branch === b).reduce((a, l) => a + l.qty, 0) ?? 0
+  const downloadList = (name: string, rows: (StockRow & { warehouse?: string })[]) =>
+    downloadCsv(
+      name,
+      ['Bodega', 'Ítem', 'Referencia', 'Cantidad', 'Costo promedio'],
+      rows.map(r => [r.warehouse ?? '', r.name, r.reference, r.qty, Math.round(r.cost)]),
+    )
+
+  return (
+    <Card className="mt-6 p-4 sm:p-5">
+      <div className="mb-1 text-lg font-extrabold">Cantidades de inventario</div>
+      <p className="mb-4 text-sm text-ink-soft">
+        En Alegra: Reportes → Administrativos → Valor de inventario → filtro Bodega → Descargar (un archivo por bodega). Primero importa los productos de arriba. Cargar otra vez los mismos archivos no
+        duplica nada: deja las cantidades iguales a las del archivo.
+      </p>
+      <input ref={ref} type="file" accept=".xlsx" multiple className="hidden" onChange={e => e.target.files?.length && read(e.target.files)} />
+      <Button variant="secondary" loading={reading} icon={<Upload className="size-4" />} onClick={() => ref.current?.click()}>
+        Elegir archivos de las bodegas
+      </Button>
+      {files.length > 0 && (
+        <div className="mt-4 space-y-2">
+          {files.map((f, i) => (
+            <div key={f.data.warehouse} className="flex flex-wrap items-center gap-3 rounded-xl border border-line p-3 text-sm">
+              <div className="min-w-48 flex-1">
+                <div className="font-bold">Bodega {f.data.warehouse}</div>
+                <div className="text-xs text-ink-soft">
+                  {f.data.rows.filter(r => r.active).length} ítems activos ·{' '}
+                  {f.data.rows
+                    .filter(r => r.active && r.qty > 0)
+                    .reduce((a, r) => a + r.qty, 0)
+                    .toLocaleString('es-CO')}{' '}
+                  unidades
+                </div>
+              </div>
+              <Segmented<Target>
+                value={f.target}
+                onChange={t => {
+                  setFiles(fs => fs.map((x, j) => (j === i ? { ...x, target: t } : x)))
+                  setPlan(null)
+                }}
+                options={[
+                  { value: 'armenia', label: 'Va a Armenia' },
+                  { value: 'quimbaya', label: 'Va a Quimbaya' },
+                  { value: 'skip', label: 'No cargar' },
+                ]}
+              />
+            </div>
+          ))}
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={withCost} onChange={e => setWithCost(e.target.checked)} className="accent-lila-600" /> Actualizar el costo de cada producto con el costo promedio de Alegra
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={withInactive}
+              onChange={e => {
+                setWithInactive(e.target.checked)
+                setPlan(null)
+              }}
+              className="accent-lila-600"
+            />{' '}
+            Sumar también las unidades de los ítems <b>inactivos</b> de Alegra que tienen el mismo nombre
+          </label>
+          <Button disabled={!files.some(f => f.target !== 'skip') || products.isLoading} loading={products.isLoading} onClick={prepare}>
+            Revisar antes de cargar
+          </Button>
+        </div>
+      )}
+      {plan && (
+        <div className="mt-5 grid gap-4 lg:grid-cols-[1fr_360px]">
+          <div className="space-y-3 text-sm">
+            {plan.unmatched.length > 0 && (
+              <div className="rounded-xl bg-warn-soft p-3">
+                <div className="flex items-center justify-between gap-2 font-bold">
+                  {plan.unmatched.length} ítems con unidades que no están en el catálogo importado
+                  <Button size="sm" variant="secondary" onClick={() => downloadList('items-sin-producto.csv', plan.unmatched)}>
+                    Descargar lista
+                  </Button>
+                </div>
+                <p className="mt-1 text-xs">
+                  Casi siempre son productos creados en Alegra después de exportar los ítems. Exporta otra vez los Ítems de venta, impórtalos arriba y vuelve a cargar estas cantidades.
+                </p>
+                <div className="mt-1 max-h-28 overflow-auto text-xs">{plan.unmatched.map(r => `${r.name} (${r.qty})`).join(' · ')}</div>
+              </div>
+            )}
+            {plan.inactive.length > 0 && (
+              <div className="rounded-xl bg-lila-50 p-3">
+                <div className="flex items-center justify-between gap-2 font-bold">
+                  {plan.inactive.length} ítems inactivos en Alegra todavía muestran unidades ({plan.inactive.reduce((a, r) => a + r.qty, 0).toLocaleString('es-CO')}){' '}
+                  {withInactive ? '· se suman' : '· no se cargan'}
+                  <Button size="sm" variant="secondary" onClick={() => downloadList('items-inactivos-con-unidades.csv', plan.inactive)}>
+                    Descargar lista
+                  </Button>
+                </div>
+                <p className="mt-1 text-xs">
+                  Son productos que se desactivaron en Alegra (muchos tienen un duplicado activo con el mismo nombre). Revisa unos cuantos en la estantería antes de decidir si se suman.
+                </p>
+              </div>
+            )}
+            {plan.negatives.length > 0 && (
+              <div className="rounded-xl bg-bad-soft p-3 text-bad">
+                <div className="flex items-center justify-between gap-2 font-bold">
+                  {plan.negatives.length} ítems con cantidad negativa en Alegra quedan en 0
+                  <Button size="sm" variant="secondary" onClick={() => downloadList('items-negativos.csv', plan.negatives)}>
+                    Descargar lista
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+          <Card className="space-y-2 p-4 text-sm">
+            <div className="font-extrabold">Así quedaría</div>
+            <div className="flex justify-between">
+              <span>Armenia</span>
+              <b>{units('armenia').toLocaleString('es-CO')} unidades</b>
+            </div>
+            <div className="flex justify-between">
+              <span>Quimbaya</span>
+              <b>{units('quimbaya').toLocaleString('es-CO')} unidades</b>
+            </div>
+            <div className="flex justify-between text-ink-soft">
+              <span>Productos que quedan en 0</span>
+              <span>{plan.zeroed.toLocaleString('es-CO')}</span>
+            </div>
+            {done ? (
+              <Badge tone="ok">
+                Listo: {done.moved} cantidades y {done.costs} costos actualizados
+              </Badge>
+            ) : (
+              <Button className="w-full" loading={progress !== null} onClick={run}>
+                {progress !== null ? `Cargando… ${progress}%` : 'Cargar inventario'}
+              </Button>
+            )}
+          </Card>
+        </div>
+      )}
+    </Card>
   )
 }

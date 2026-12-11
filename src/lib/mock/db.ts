@@ -235,6 +235,23 @@ export const api = {
     log(userId, null, i >= 0 ? 'Producto modificado' : 'Producto creado', product.name)
     save()
   },
+  async loadStock(lines: { variantId: string; branch: BranchId; qty: number; cost?: number }[]) {
+    await wait(300)
+    let moved = 0
+    for (const l of lines) {
+      const found = findVariant(l.variantId)
+      if (!found) continue
+      const qty = Math.max(0, Math.round(l.qty))
+      const delta = qty - found.variant.stock[l.branch]
+      if (delta) {
+        moveStock(l.variantId, l.branch, delta, 'inicial', 'Inventario inicial (Alegra)', 'u-diana')
+        moved++
+      }
+      if (l.cost) found.variant.cost = Math.round(l.cost)
+    }
+    save()
+    return { moved, costs: 0 }
+  },
   async importCatalog(products: Product[]) {
     await wait(300)
     for (const p of products) {
