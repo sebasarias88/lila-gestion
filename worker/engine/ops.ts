@@ -638,7 +638,8 @@ export const ops = {
     if (Math.abs(refundTotal - amount) > 1) fail(`La devolución del dinero (${cop(refundTotal)}) no suma el valor de la nota crédito (${cop(amount)})`)
     const customerId = input.customerId ?? sale.customerId
     const returnedBefore = sale.creditNotes.reduce((a, c) => a + c.amount, 0)
-    const number = `NC${await s.next('nc')}`
+    // Electronic sale (invoice or POS) → credit note "NC" to the DIAN; internal sale → internal return "DEV".
+    const number = sale.docType === 'interna' ? `DEV${await s.next('dev')}` : `NC${await s.next('nc')}`
     const cn: CreditNote = {
       id: uid(),
       number,
@@ -1004,12 +1005,14 @@ export const ops = {
     if (input.amount > balance + 1) fail(`El abono es mayor que la deuda (${cop(Math.max(0, balance))})`)
     const allocations = allocate(invoices, Math.round(input.amount), input.refs)
     const id = uid()
+    const number = `RC${await s.next('rc')}`
     s.put('credit_movements', {
       id,
       customerId: input.customerId,
       type: 'abono',
       amount: Math.round(input.amount),
       ref: allocations.length === 1 ? allocations[0].ref : 'Abono',
+      number,
       methodId: input.methodId,
       accountId: input.accountId,
       supplierId: input.supplierId,
@@ -1028,9 +1031,9 @@ export const ops = {
         note: `Abono de ${c.name} consignado directo al proveedor`,
       })
     }
-    s.log(ctx.user.id, input.branch, 'Abono a fiado', `${c.name}: ${cop(input.amount)} → ${allocations.map(a => `${a.ref} ${cop(a.amount)}`).join(', ')}`)
+    s.log(ctx.user.id, input.branch, 'Abono a fiado', `${number} · ${c.name}: ${cop(input.amount)} → ${allocations.map(a => `${a.ref} ${cop(a.amount)}`).join(', ')}`)
     await s.commit()
-    return allocations
+    return { id, number, allocations }
   },
 
   // ── Entity receivables (Addi, Sistecrédito) ────────────────

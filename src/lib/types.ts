@@ -227,6 +227,8 @@ export type CreditMovement = {
   type: 'cargo' | 'abono'
   amount: number
   ref: string
+  /** Receipt number of a payment ("RC123"), printed on the customer's slip. */
+  number?: string
   methodId?: string
   /** Account the payment went into (when it was not cash at the counter). */
   accountId?: string

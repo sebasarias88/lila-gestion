@@ -76,7 +76,7 @@ type DB = {
   supplierPayments: SupplierPayment[]
   moneyMoves: MoneyMove[]
   settlements: Settlement[]
-  seq: { pos: number; fe: number; nc: number; quote: number; transfer: number; count: number; int: number; ce: number; move: number; settlement: number }
+  seq: { pos: number; fe: number; nc: number; quote: number; transfer: number; count: number; int: number; ce: number; move: number; settlement: number; dev: number; rc: number }
 }
 
 const KEY = 'lila-gestion-demo-v2'
@@ -114,7 +114,20 @@ const fresh = (): DB =>
     supplierPayments: seed.supplierPayments,
     moneyMoves: [],
     settlements: [],
-    seq: { pos: 6400, fe: 1010, nc: 41, quote: 41, transfer: 118, count: 7, int: seed.sales.filter(s => s.docType === 'interna').length, ce: seed.supplierPayments.length, move: 0, settlement: 0 },
+    seq: {
+      pos: 6400,
+      fe: 1010,
+      nc: 41,
+      quote: 41,
+      transfer: 118,
+      count: 7,
+      int: seed.sales.filter(s => s.docType === 'interna').length,
+      ce: seed.supplierPayments.length,
+      move: 0,
+      settlement: 0,
+      dev: 0,
+      rc: 0,
+    },
   })
 
 function load(): DB {
@@ -418,7 +431,7 @@ export const api = {
     const branch = input.branch ?? sale.branch
     const refund = input.refund?.length ? input.refund : [{ method: 'efectivo' as RefundMethod, amount }]
     const returnedBefore = sale.creditNotes.reduce((a, c) => a + c.amount, 0)
-    const number = `NC${++db.seq.nc}`
+    const number = sale.docType === 'interna' ? `DEV${++db.seq.dev}` : `NC${++db.seq.nc}`
     for (const r of refund) {
       if (r.method === 'efectivo' || r.method === 'cuenta')
         db.moneyMoves.push({
@@ -746,12 +759,15 @@ export const api = {
       if (take > 0) allocations.push({ ref: inv.ref, amount: take })
       left -= take
     }
+    const id = uid()
+    const number = `RC${++db.seq.rc}`
     db.creditMovements.push({
-      id: uid(),
+      id,
       customerId: input.customerId,
       type: 'abono',
       amount: input.amount,
       ref: allocations.length === 1 ? allocations[0].ref : 'Abono',
+      number,
       methodId: input.methodId,
       accountId: input.accountId,
       supplierId: input.supplierId,
@@ -761,9 +777,9 @@ export const api = {
       at: now(),
     })
     const c = db.customers.find(x => x.id === input.customerId)
-    log(input.userId, input.branch, 'Abono a fiado', `${c?.name}: ${input.amount.toLocaleString('es-CO')}`)
+    log(input.userId, input.branch, 'Abono a fiado', `${number} · ${c?.name}: ${input.amount.toLocaleString('es-CO')}`)
     save()
-    return allocations
+    return { id, number, allocations }
   },
 
   // ── Entity receivables (Addi, Sistecrédito) ────────────────

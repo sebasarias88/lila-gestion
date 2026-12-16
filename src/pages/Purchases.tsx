@@ -9,7 +9,7 @@ import { variantLabel } from '@/lib/pricing'
 import type { BranchId, Product, PurchaseLine, Supplier } from '@/lib/types'
 import { Badge, Button, Card, Empty, Input, Modal, MoneyInput, PageHeader, Segmented, Select, SkeletonRows, Stat, Table } from '@/components/ui'
 import { VariantSearch } from '@/components/VariantSearch'
-import { accountOptions, owedOf, SupplierModal, useSupplierBalances } from './Suppliers'
+import { accountName, accountOptions, owedOf, SupplierModal, useSupplierBalances } from './Suppliers'
 
 type Parsed = { supplier: string; supplierNit: string; invoiceNumber: string; lines: (PurchaseLine & { code: string; matched: boolean })[] }
 
@@ -135,7 +135,7 @@ export function PurchasesPage() {
         ) : !purchases.data?.length ? (
           <Empty icon={<Truck className="size-6" />} title="Sin compras" text="Ingresa la primera factura de un proveedor con “Nueva compra” o subiendo su XML." />
         ) : (
-          <Table head={['Proveedor', 'Factura', 'Sede', 'Fecha', 'Flete', 'IVA descontable', 'Total', 'Estado']}>
+          <Table head={['Proveedor', 'Factura', 'Sede', 'Fecha', 'Flete', 'IVA descontable', 'Total factura', 'Estado']}>
             {purchases.data.map(p => {
               const due = owedOf(p)
               const days = p.dueDate ? daysFromNow(p.dueDate) : 0
@@ -153,7 +153,23 @@ export function PurchasesPage() {
                   </td>
                   <td className="px-4 py-3">{branchName[p.branch]}</td>
                   <td className="px-4 py-3 text-ink-soft">{dateOnly(p.createdAt)}</td>
-                  <td className="px-4 py-3 text-right tabular">{p.freight ? money(p.freight.amount) : '—'}</td>
+                  <td className="px-4 py-3 text-right tabular">
+                    {p.freight ? (
+                      <>
+                        {money(p.freight.amount)}
+                        {p.freight.paidTo === 'transportadora' ? (
+                          <div className="mt-0.5">
+                            <Badge tone="ok">Pagado</Badge>
+                            <div className="text-xs text-ink-soft">{accountName(p.freight.accountId)}</div>
+                          </div>
+                        ) : (
+                          <div className="text-xs text-ink-soft">En la factura</div>
+                        )}
+                      </>
+                    ) : (
+                      '—'
+                    )}
+                  </td>
                   <td className="px-4 py-3 text-right font-bold text-ok tabular">{money(p.tax)}</td>
                   <td className="px-4 py-3 text-right font-extrabold tabular">{money(p.total)}</td>
                   <td className="px-4 py-3">
@@ -162,6 +178,7 @@ export function PurchasesPage() {
                     ) : (
                       <div>
                         <Badge tone={days < 0 ? 'bad' : 'warn'}>Debe {money(due)}</Badge>
+                        {p.freight?.paidTo === 'transportadora' && <div className="mt-0.5 text-xs font-bold text-ok">Flete ya pagado</div>}
                         {p.dueDate && <div className="mt-0.5 text-xs text-ink-soft">{days < 0 ? `Vencida hace ${-days} días` : `Vence ${dateOnly(p.dueDate)}`}</div>}
                       </div>
                     )}

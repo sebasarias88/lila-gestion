@@ -11,6 +11,25 @@ export const accountName = (id: string | null | undefined) => staticData.account
 export const accountOptions = (filter?: (a: (typeof staticData.accounts)[number]) => boolean) =>
   staticData.accounts.filter(a => !filter || filter(a)).map(a => ({ value: a.id, label: a.type === 'tarjeta' ? `${a.name} (tarjeta de crédito)` : a.name }))
 
+/**
+ * How the freight of a purchase was settled: paid at once to the carrier (never part of the supplier debt)
+ * or charged inside the supplier invoice (paid together with the goods).
+ */
+export function FreightStatus({ p }: { p: Purchase }) {
+  if (!p.freight) return null
+  const toCarrier = p.freight.paidTo === 'transportadora'
+  return (
+    <div className="text-xs">
+      <span className="text-ink-soft">Flete {money(p.freight.amount)}: </span>
+      {toCarrier ? (
+        <span className="font-bold text-ok">pagado{p.freight.accountId ? ` desde ${accountName(p.freight.accountId)}` : ''}</span>
+      ) : (
+        <span className="font-bold text-ink-soft">incluido en la factura</span>
+      )}
+    </div>
+  )
+}
+
 export const owedOf = (p: Purchase) => Math.max(0, p.total - (p.paid ?? (p.status === 'pagada' || !p.status ? p.total : 0)))
 
 /** What is owed to each supplier, built from the purchases. */
@@ -208,9 +227,10 @@ function SupplierSheet({ supplier, onClose }: { supplier: Supplier; onClose: () 
               <div>
                 <div className="font-bold">{p.invoiceNumber}</div>
                 <div className="text-xs text-ink-soft">
-                  {dateOnly(p.createdAt)} · total {money(p.total)}
+                  {dateOnly(p.createdAt)} · mercancía {money(p.total)}
                   {owed > 0 && p.dueDate && ` · vence ${dateOnly(p.dueDate)}`}
                 </div>
+                <FreightStatus p={p} />
               </div>
               <div className="text-right">
                 {owed > 0 ? <div className="font-extrabold tabular">{money(owed)}</div> : <Badge tone="ok">Pagada</Badge>}
