@@ -4,7 +4,9 @@
  * Supabase calls; the screens and TanStack Query hooks stay the same.
  */
 import * as seed from './seed'
+import { needsCheck } from '@/lib/transfers'
 import type {
+  TransferCheck,
   Account,
   BankLine,
   Branch,
@@ -1179,7 +1181,40 @@ export const api = {
     await wait(300)
     const l = db.bankLines.find(x => x.id === id)
     if (l) l.matchedWith = ref
+    const sale = db.sales.find(x => x.number === ref.trim().toUpperCase())
+    sale?.payments.forEach(p => {
+      if (!p.check && needsCheck(db.paymentMethods.find(m => m.id === p.methodId)))
+        p.check = { status: 'verificada', by: userId, at: now(), note: `Conciliada con el extracto: ${l?.description ?? ''}` }
+    })
     log(userId, null, 'Movimiento bancario conciliado', `${l?.description} ↔ ${ref}`)
+    save()
+  },
+
+  async verifyTransfer(input: { kind: 'venta' | 'abono'; id: string; index: number; status: TransferCheck['status']; note?: string }, userId: string) {
+    await wait(300)
+    if (input.status === 'no_recibida' && !input.note?.trim()) throw new Error('Escribe qué pasó (por ejemplo: no aparece en Nequi)')
+    const check: TransferCheck = { status: input.status, by: userId, at: now(), note: input.note?.trim() || undefined }
+    let label = ''
+    let amount = 0
+    let branch: BranchId | null = null
+    if (input.kind === 'venta') {
+      const sale = db.sales.find(x => x.id === input.id)
+      const p = sale?.payments[input.index]
+      if (!sale || !p) throw new Error('Pago no encontrado')
+      p.check = check
+      label = sale.number
+      amount = p.amount + p.surcharge
+      branch = sale.branch
+    } else {
+      const m = db.creditMovements.find(x => x.id === input.id)
+      if (!m) throw new Error('Abono no encontrado')
+      m.check = check
+      label = m.number ?? 'Abono'
+      amount = m.amount
+      branch = m.branch
+    }
+    if (input.status === 'verificada') log(userId, branch, 'Transferencia verificada', `${label} · ${amount.toLocaleString('es-CO')}`)
+    else log(userId, branch, 'Transferencia NO recibida', `${label} · ${amount.toLocaleString('es-CO')} · ${check.note}`, 'critical')
     save()
   },
 

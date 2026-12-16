@@ -6,6 +6,7 @@ import { qk, useAction, useBankLines, useExpenses, useReceivables, useSales } fr
 import { useCurrentUser } from '@/lib/session'
 import { dateOnly, money } from '@/lib/format'
 import { Badge, Button, Card, PageHeader, SkeletonRows, Stat, Table } from '@/components/ui'
+import { TransferChecks } from '@/features/transfers/TransferChecks'
 
 type Candidate = { ref: string; label: string }
 
@@ -68,8 +69,8 @@ export function BankPage() {
     <>
       <input ref={fileRef} type="file" accept=".xlsx,.csv" className="hidden" onChange={e => e.target.files?.[0] && onFile(e.target.files[0])} />
       <PageHeader
-        title="Bancos y conciliación"
-        subtitle="Sube el extracto de Bancolombia: el sistema encuentra a qué venta, consignación o gasto corresponde cada movimiento."
+        title="Bancos y transferencias"
+        subtitle="Verifica que cada transferencia sí entró y sube el extracto de Bancolombia: el sistema encuentra a qué venta, consignación o gasto corresponde cada movimiento."
         actions={
           <Button
             variant="secondary"
@@ -81,6 +82,8 @@ export function BankPage() {
           </Button>
         }
       />
+      <TransferChecks />
+      <h2 className="mb-3 font-extrabold">Conciliación con el extracto</h2>
       <div className="mb-4 stat-grid grid grid-cols-2 gap-2 sm:gap-3 sm:grid-cols-3">
         <Stat label="Movimientos del extracto" value={all.length} />
         <Stat label="Conciliados" value={`${done} de ${all.length}`} tone={done === all.length ? 'ok' : undefined} />

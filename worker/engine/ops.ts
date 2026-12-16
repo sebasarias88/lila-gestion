@@ -1,4 +1,5 @@
 import type {
+  TransferCheck,
   Account,
   BankLine,
   Branch,
@@ -36,6 +37,7 @@ import type {
   WebOrder,
 } from '../../src/lib/types'
 import { cashAccountOf, cashSummaryOf } from '../../src/lib/ledger'
+import { needsCheck } from '../../src/lib/transfers'
 import { sendCreditNoteToDian, sendPayrollToDian, sendToDian } from '../dian/provider'
 import { defaultAccounts, defaultPaymentMethods } from './defaults'
 import type { Env } from '../env'
@@ -1431,7 +1433,51 @@ export const ops = {
     const s = ctx.store
     const l = (await s.get<BankLine>('bank_lines', id)) ?? fail('Movimiento no encontrado')
     s.put('bank_lines', { ...l, matchedWith: ref })
+    // A transfer found in the bank statement is verified on its sale.
+    const sale = (await s.all<Sale>('sales', { ref: ref.trim().toUpperCase(), limit: 1 }))[0]
+    if (sale) {
+      const { paymentMethods } = await settings(s)
+      let touched = false
+      sale.payments.forEach(p => {
+        if (!p.check && needsCheck(paymentMethods.find(m => m.id === p.methodId))) {
+          p.check = { status: 'verificada', by: ctx.user.id, at: now(), note: `Conciliada con el extracto: ${l.description}` }
+          touched = true
+        }
+      })
+      if (touched) s.put('sales', sale)
+    }
     s.log(ctx.user.id, null, 'Movimiento bancario conciliado', `${l.description} ↔ ${ref}`)
+    await s.commit()
+  },
+  /**
+   * The owner or the accountant looked at the bank: the transfer came in ("verificada") or it did not
+   * ("no_recibida", raised as a critical alert so it is followed up with the customer and the seller).
+   */
+  async verifyTransfer(ctx: Ctx, input: { kind: 'venta' | 'abono'; id: string; index: number; status: TransferCheck['status']; note?: string }) {
+    staffOnly(ctx)
+    const s = ctx.store
+    const check: TransferCheck = { status: input.status, by: ctx.user.id, at: now(), note: input.note?.trim() || undefined }
+    if (input.status === 'no_recibida' && !check.note) fail('Escribe qué pasó (por ejemplo: no aparece en Nequi)')
+    let label = ''
+    let amount = 0
+    let branch: BranchId | null = null
+    if (input.kind === 'venta') {
+      const sale = (await s.get<Sale>('sales', input.id)) ?? fail('Venta no encontrada')
+      const p = sale.payments[input.index] ?? fail('Pago no encontrado')
+      p.check = check
+      s.put('sales', sale)
+      label = sale.number
+      amount = p.amount + p.surcharge
+      branch = sale.branch
+    } else {
+      const m = (await s.get<CreditMovement>('credit_movements', input.id)) ?? fail('Abono no encontrado')
+      s.put('credit_movements', { ...m, check })
+      label = m.number ?? 'Abono'
+      amount = m.amount
+      branch = m.branch
+    }
+    if (input.status === 'verificada') s.log(ctx.user.id, branch, 'Transferencia verificada', `${label} · ${cop(amount)}`)
+    else s.log(ctx.user.id, branch, 'Transferencia NO recibida', `${label} · ${cop(amount)} · ${check.note}`, 'critical')
     await s.commit()
   },
   /** Bank statement lines pasted or uploaded by the owner (CSV from the bank). */
