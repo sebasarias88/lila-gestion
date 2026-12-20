@@ -1,45 +1,54 @@
-import type { CreditNote, Customer, Employee, InvoicingSettings, PayrollRun, Sale } from '../../src/lib/types'
+import type { CreditNote, Customer, Employee, InvoicingSettings, PaymentMethod, PayrollRun, Sale } from '../../src/lib/types'
 import type { Env } from '../env'
+import { factusConfigured, sendBill, sendCreditNote } from './factus'
 
-export type DianAnswer = { status: 'aceptada' | 'rechazada' | 'pendiente'; cufe?: string; message?: string }
+export type DianAnswer = {
+  status: 'aceptada' | 'rechazada' | 'pendiente'
+  cufe?: string
+  message?: string
+  /** Official number of the document in the DIAN numbering range (from the provider). */
+  number?: string
+  qr?: string
+  publicUrl?: string
+}
+
+/** What the provider needs besides the document: payment methods and the product codes printed on it. */
+export type DianContext = { methods: PaymentMethod[]; codes: Record<string, string> }
 
 /**
- * The only place that talks to the electronic-invoicing provider.
+ * The only place that talks to the electronic-invoicing provider (Factus).
  *
- * Until the accountant and Diana choose the provider (MATIAS API, Nextpyme, Dataico…),
- * DIAN_MODE is "simulated": documents are accepted with a test CUFE so the whole flow
- * can be tried. Connecting the real provider means writing `sendWithProvider` below;
- * nothing else in the system changes.
+ * DIAN_MODE "simulated" accepts documents with a test CUFE so the whole flow can be tried
+ * without a provider. "live" sends them to Factus: the sandbox while FACTUS_BASE_URL points
+ * to api-sandbox.factus.com.co, the real DIAN once it points to production.
  */
-export async function sendToDian(env: Env, settings: InvoicingSettings, sale: Sale, customer: Customer | null): Promise<DianAnswer> {
-  if (env.DIAN_MODE === 'live') return sendWithProvider(env, settings, sale, customer)
+export async function sendToDian(env: Env, settings: InvoicingSettings, sale: Sale, customer: Customer | null, ctx: DianContext): Promise<DianAnswer> {
+  if (env.DIAN_MODE === 'live') {
+    if (!factusConfigured(env)) return notConnected()
+    return sendBill(env, sale, customer, settings, ctx.methods, ctx.codes)
+  }
   return { status: 'aceptada', cufe: await testCufe(sale) }
 }
 
-/** Electronic credit note (it references the CUFE of the invoice it corrects). */
-export async function sendCreditNoteToDian(env: Env, settings: InvoicingSettings, sale: Sale, note: CreditNote, customer: Customer | null): Promise<DianAnswer> {
-  if (env.DIAN_MODE === 'live') return sendCreditNoteWithProvider(env, settings, sale, note, customer)
+/** Electronic credit note (it references the invoice it corrects). */
+export async function sendCreditNoteToDian(env: Env, settings: InvoicingSettings, sale: Sale, note: CreditNote, customer: Customer | null, ctx: DianContext): Promise<DianAnswer> {
+  if (env.DIAN_MODE === 'live') {
+    if (!factusConfigured(env)) return notConnected()
+    return sendCreditNote(env, sale, note, customer, settings, ctx.codes)
+  }
   return { status: 'aceptada', cufe: await testHash(`${note.number}|${sale.cufe}|${note.amount}|PRUEBA`) }
 }
 
-/** Electronic payroll document of one employee for one month (it gets a CUNE). */
-export async function sendPayrollToDian(env: Env, settings: InvoicingSettings, run: PayrollRun, employee: Employee): Promise<DianAnswer> {
-  if (env.DIAN_MODE === 'live') return sendPayrollWithProvider(env, settings, run, employee)
+/**
+ * Electronic payroll document of one employee for one month (it gets a CUNE).
+ * Factus sells payroll as its own package; it is connected once Lila buys it.
+ */
+export async function sendPayrollToDian(env: Env, _settings: InvoicingSettings, run: PayrollRun, employee: Employee): Promise<DianAnswer> {
+  if (env.DIAN_MODE === 'live') return { status: 'pendiente', message: 'Nómina electrónica: falta activar el paquete de nómina de Factus' }
   return { status: 'aceptada', cufe: await testHash(`${run.period}|${employee.docNumber}|${run.neto}|PRUEBA`) }
 }
 
-async function sendCreditNoteWithProvider(_env: Env, _settings: InvoicingSettings, _sale: Sale, _note: CreditNote, _customer: Customer | null): Promise<DianAnswer> {
-  return { status: 'pendiente', message: 'Proveedor de facturación electrónica sin conectar' }
-}
-
-async function sendPayrollWithProvider(_env: Env, _settings: InvoicingSettings, _run: PayrollRun, _employee: Employee): Promise<DianAnswer> {
-  return { status: 'pendiente', message: 'Proveedor de facturación electrónica sin conectar' }
-}
-
-async function sendWithProvider(_env: Env, _settings: InvoicingSettings, _sale: Sale, _customer: Customer | null): Promise<DianAnswer> {
-  // Pending: provider chosen on Saturday's meeting.
-  return { status: 'pendiente', message: 'Proveedor de facturación electrónica sin conectar' }
-}
+const notConnected = (): DianAnswer => ({ status: 'pendiente', message: 'Factus sin configurar: faltan las credenciales (FACTUS_*)' })
 
 /** SHA-384 hex, the same length as a real CUFE, clearly marked as a test in the settings. */
 async function testCufe(sale: Sale) {

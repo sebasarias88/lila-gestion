@@ -1,5 +1,5 @@
 import { assistant } from './assistant/handler'
-import { authRoute, getSession } from './engine/auth'
+import { authRoute, configureAuth, getSession } from './engine/auth'
 import { rpc } from './engine/rpc'
 import type { Env } from './env'
 import { errorResponse, json } from './http'
@@ -13,6 +13,7 @@ export default {
   async fetch(request, env): Promise<Response> {
     const { pathname } = new URL(request.url)
     const method = request.method
+    configureAuth(env)
     try {
       if (pathname === '/api/health') return json({ ok: true, time: new Date().toISOString() })
       if (pathname.startsWith('/api/auth/')) return await authRoute(request, env, pathname.slice('/api/auth/'.length))

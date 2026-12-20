@@ -986,6 +986,16 @@ export const api = {
     log(userId, input.branch, 'Usuario creado', `${input.name} (${input.role === 'owner' ? 'dueña' : 'vendedora'})`, 'warning')
     save()
   },
+  /** The demo never talks to Factus: documents are simulated. */
+  async factusStatus() {
+    return { mode: 'simulated' as 'simulated' | 'live', configured: false, environment: null as 'pruebas' | 'produccion' | null }
+  },
+  async factusRanges(): Promise<unknown[]> {
+    throw new Error('En el demo no hay conexión con Factus')
+  },
+  async saleDianPdf(_saleId: string): Promise<{ fileName: string; base64: string }> {
+    throw new Error('En el demo no hay conexión con Factus')
+  },
   async updateInvoicing(patch: Partial<InvoicingSettings>, userId: string) {
     await wait(300)
     Object.assign(db.invoicing, patch)

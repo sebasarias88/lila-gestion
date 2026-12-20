@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { Bell, Building2, CreditCard, FileBadge2, KeyRound, Landmark, MessageSquareText, Plus, Save, Users } from 'lucide-react'
 import { api, staticData } from '@/lib/backend'
@@ -452,7 +452,6 @@ function InvoicingTab() {
     toast.success('Configuración de facturación guardada')
     refresh()
   }
-  const used = 6400 - 6100 + 1010 - 960
   const [editing, setEditing] = useState(false)
   return (
     <div className="grid gap-4 lg:grid-cols-2">
@@ -483,17 +482,9 @@ function InvoicingTab() {
           <dt className="text-ink-soft">Prefijo factura</dt>
           <dd className="font-semibold">{inv.fePrefix}</dd>
         </dl>
-        <div>
-          <div className="mb-1 flex justify-between text-xs font-bold text-ink-soft">
-            <span>Numeración usada</span>
-            <span>{Math.round((used / inv.rangeTo) * 1000) / 10}%</span>
-          </div>
-          <div className="h-2.5 rounded-full bg-muted">
-            <div className="h-full rounded-full bg-lila-500" style={{ width: `${Math.max(2, (used / inv.rangeTo) * 100)}%` }} />
-          </div>
-          <p className="mt-1 text-xs text-ink-soft">El sistema avisa por Telegram cuando quede menos del 10% del rango o falten 30 días para que venza la resolución.</p>
-        </div>
+        <p className="text-xs text-ink-soft">Cuánto va usado de cada rango se ve al traer los rangos de Factus (al lado).</p>
       </Card>
+      <FactusCard onSave={set} />
       <Card className="space-y-3 p-5 lg:col-span-2">
         <div className="font-extrabold">Documentos que se pueden emitir en la caja</div>
         <div className="grid gap-3 md:grid-cols-3">
@@ -525,6 +516,91 @@ function InvoicingTab() {
         </p>
       </Card>
     </div>
+  )
+}
+
+type FactusRange = { id: number; document: string; prefix: string; from: number; to: number; current: number; resolution_number: string | null; end_date: string | null }
+
+/**
+ * Factus: which environment the system talks to and which numbering ranges it uses.
+ * The ranges come from Factus once the accountant associates the DIAN resolution with it.
+ */
+function FactusCard({ onSave }: { onSave: (patch: Partial<typeof staticData.invoicing>) => Promise<void> }) {
+  const inv = staticData.invoicing
+  const status = useQuery({ queryKey: ['factus', 'status'], queryFn: () => api.factusStatus() })
+  const [ranges, setRanges] = useState<FactusRange[] | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [billRange, setBillRange] = useState<string | null>(inv.factusRangeId ? String(inv.factusRangeId) : null)
+  const [noteRange, setNoteRange] = useState<string | null>(inv.factusCreditNoteRangeId ? String(inv.factusCreditNoteRangeId) : null)
+  const st = status.data
+  const load = async () => {
+    setLoading(true)
+    try {
+      setRanges((await api.factusRanges()) as FactusRange[])
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setLoading(false)
+    }
+  }
+  const option = (r: FactusRange) => ({
+    value: String(r.id),
+    label: `${r.prefix || '(sin prefijo)'} · ${r.document}`,
+    hint: `${r.from.toLocaleString('es-CO')} a ${r.to.toLocaleString('es-CO')} · va en ${r.current.toLocaleString('es-CO')}${r.resolution_number ? ` · Res. ${r.resolution_number}` : ''}${r.end_date ? ` · vence ${dateOnly(r.end_date)}` : ''}`,
+  })
+  return (
+    <Card className="space-y-3 p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="font-extrabold">Factus (proveedor tecnológico)</div>
+        {status.isLoading ? (
+          <Badge>Revisando…</Badge>
+        ) : st?.mode !== 'live' ? (
+          <Badge tone="warn">Simulado: no se envía a la DIAN</Badge>
+        ) : !st.configured ? (
+          <Badge tone="bad">Faltan las credenciales</Badge>
+        ) : st.environment === 'pruebas' ? (
+          <Badge tone="warn">Conectado al sandbox (pruebas)</Badge>
+        ) : (
+          <Badge tone="ok">Conectado en producción</Badge>
+        )}
+      </div>
+      <p className="text-sm text-ink-soft">
+        Cada venta se envía a Factus, que la firma con el certificado de Lila, la valida con la DIAN y devuelve el número oficial, el CUFE y el QR que salen en la tirilla.
+      </p>
+      {st?.mode === 'live' && st.configured && (
+        <>
+          <Button size="sm" variant="secondary" loading={loading} onClick={load}>
+            Traer rangos de numeración de Factus
+          </Button>
+          {ranges && (
+            <div className="space-y-2">
+              {!ranges.length && <p className="text-sm text-warn">Factus no tiene rangos activos. La contadora debe asociar la resolución de la DIAN a Factus.</p>}
+              {!!ranges.length && (
+                <>
+                  <Select label="Rango para facturas" value={billRange} onChange={setBillRange} options={ranges.map(option)} placeholder="El único activo" />
+                  <Select label="Rango para notas crédito" value={noteRange} onChange={setNoteRange} options={ranges.map(option)} placeholder="El único activo" />
+                  <Button
+                    size="sm"
+                    loading={saving}
+                    onClick={async () => {
+                      setSaving(true)
+                      try {
+                        await onSave({ factusRangeId: billRange ? Number(billRange) : undefined, factusCreditNoteRangeId: noteRange ? Number(noteRange) : undefined })
+                      } finally {
+                        setSaving(false)
+                      }
+                    }}
+                  >
+                    Guardar rangos
+                  </Button>
+                </>
+              )}
+            </div>
+          )}
+        </>
+      )}
+    </Card>
   )
 }
 

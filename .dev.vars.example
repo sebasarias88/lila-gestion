@@ -1,3 +1,15 @@
 # Copy to .dev.vars for local development.
 ASSISTANT_FAKE=on
 # TELEGRAM_BOT_TOKEN=123456:ABC...
+
+# Electronic invoicing (Factus). "live" sends to Factus; anything else simulates the DIAN.
+DIAN_MODE=simulated
+FACTUS_BASE_URL=https://api-sandbox.factus.com.co
+FACTUS_CLIENT_ID=
+FACTUS_CLIENT_SECRET=
+FACTUS_USERNAME=
+FACTUS_PASSWORD=
+# Password hash work factor: empty on the free Workers plan, 100000 with Workers Paid.
+AUTH_ITERATIONS=
+# Shared with lilastore.com.co to sign the web orders it sends.
+WEB_ORDERS_SECRET=
