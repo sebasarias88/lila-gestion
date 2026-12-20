@@ -490,6 +490,8 @@ export type WebOrder = {
   priceList: PriceList
   lines: SaleLine[]
   shipping: number
+  /** Payment-method surcharge charged on the web (already inside `total`). */
+  surcharge?: number
   total: number
   paymentMethod: string
   paid: boolean

@@ -22,6 +22,8 @@ export type IncomingWebOrder = {
   delivery?: 'envio' | 'recogida'
   items: { sku?: string | null; name: string; qty: number; unitPrice: number }[]
   shipping?: number
+  /** Surcharge of the payment method (e.g. card on the wholesale catalog), already inside `total`. */
+  surcharge?: number
   total: number
   paymentMethod: string
   paid: boolean
@@ -118,6 +120,7 @@ export async function saveIncoming(s: Store, o: IncomingWebOrder): Promise<WebOr
     priceList: (o.catalog === 'mayoreo' ? 'distribuidor' : 'detal') as PriceList,
     lines,
     shipping: Math.round(o.shipping ?? 0),
+    surcharge: Math.max(0, Math.round(o.surcharge ?? 0)),
     total: Math.round(o.total),
     paymentMethod: text(o.paymentMethod, 80),
     // Once paid it stays paid, even if a later message arrives out of order.

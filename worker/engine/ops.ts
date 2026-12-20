@@ -349,11 +349,11 @@ async function dianContext(s: Store, lines: Sale['lines']) {
 }
 
 /** How a web order was paid, as a payment method of the system. */
-function webPayment(method: string, amount: number): Payment {
+function webPayment(method: string, amount: number, surcharge = 0): Payment {
   const m = method.toLowerCase()
   const id = m.includes('wompi') ? 'wompi' : m.includes('nequi') ? 'nequi' : m.includes('daviplata') ? 'daviplata' : m.includes('llave') || m.includes('bre-b') ? 'llave' : 'transferencia'
   const account = id === 'nequi' ? 'nequi' : id === 'daviplata' ? 'daviplata' : 'bancolombia'
-  return { methodId: id, accountId: account, amount, surcharge: 0 }
+  return { methodId: id, accountId: account, amount, surcharge }
 }
 
 async function validate(ctx: Ctx, sale: Sale) {
@@ -1403,7 +1403,7 @@ export const ops = {
       sellerId: ctx.user.id,
       customerId,
       lines,
-      payments: [webPayment(o.paymentMethod, total)],
+      payments: [webPayment(o.paymentMethod, total, o.surcharge ?? 0)],
     })
     s.put('web_orders', { ...o, saleId: sale.id, branch: input.branch, status: 'preparando' })
     s.log(ctx.user.id, input.branch, 'Pedido web facturado', `Pedido #${o.number} → ${sale.number}`)
