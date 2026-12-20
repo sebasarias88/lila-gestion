@@ -1417,13 +1417,16 @@ export const ops = {
     if (o.saleId) fail('Este pedido ya se facturó')
     const line = o.lines[input.index] ?? fail('Producto no encontrado en el pedido')
     const found = (await s.findVariant(input.variantId)) ?? fail('Producto del inventario no encontrado')
-    const sku = /SKU de la web: (.+)$/.exec(line.note ?? '')?.[1]?.trim()
+    const sku = /(?:Código web|SKU de la web): (.+)$/.exec(line.note ?? '')?.[1]?.trim()
     o.lines[input.index] = linkedLine(line, found.product, input.variantId)
     s.put('web_orders', o)
     // Next time this SKU arrives it is found by itself.
     if (input.saveSku && sku && !(await ops.findByCode(ctx, sku))) {
-      found.variant.barcodes.push(sku)
-      s.put('products', found.product)
+      // A real SKU becomes one more code of the product; a "web:" link stays only as a lookup key.
+      if (!sku.startsWith('web:')) {
+        found.variant.barcodes.push(sku)
+        s.put('products', found.product)
+      }
       s.raw(s.db.prepare('INSERT INTO barcodes (code, variant_id) VALUES (?, ?)').bind(sku, input.variantId))
     }
     s.log(ctx.user.id, null, 'Producto de pedido web enlazado', `Pedido #${o.number}: ${line.name} → ${found.product.name} · ${found.variant.name}`)

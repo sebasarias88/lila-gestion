@@ -20,7 +20,8 @@ export type IncomingWebOrder = {
   catalog: 'detal' | 'mayoreo'
   customer: { name: string; docType?: string; docNumber?: string; phone?: string; email?: string; city?: string; address?: string }
   delivery?: 'envio' | 'recogida'
-  items: { sku?: string | null; name: string; qty: number; unitPrice: number }[]
+  /** webId = id of the product in the store; it links the product once and for all. */
+  items: { sku?: string | null; webId?: string | null; name: string; qty: number; unitPrice: number }[]
   shipping?: number
   /** Surcharge of the payment method (e.g. card on the wholesale catalog), already inside `total`. */
   surcharge?: number
@@ -84,11 +85,33 @@ export async function webOrdersRoute(request: Request, env: Env): Promise<Respon
   return json({ ok: true, id: order.id, number: order.number, unmatched: order.lines.filter(l => !l.variantId).length })
 }
 
-/** Each product is found by its SKU = a barcode or reference of the product in Lila Gestión. */
-async function lineOf(s: Store, item: IncomingWebOrder['items'][number]): Promise<SaleLine> {
-  const sku = text(item.sku, 80)
-  const row = sku ? await s.db.prepare('SELECT variant_id FROM barcodes WHERE code = ?').bind(sku).first<{ variant_id: string }>() : null
-  const found = row ? await s.findVariant(row.variant_id) : null
+const plain = (t: string) =>
+  t
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+
+/** Code that remembers a store product: its SKU when it has one, otherwise "web:<id of the store>". */
+export const webCodeOf = (item: { sku?: string | null; webId?: string | null }) => text(item.sku, 80) || (text(item.webId, 80) ? `web:${text(item.webId, 80)}` : '')
+
+/**
+ * Finds the product of a web line: by its SKU or remembered web code (barcodes table), and else
+ * by an exact name match with a single product of the inventory. Unknown lines stay to be linked by hand.
+ */
+async function lineOf(s: Store, item: IncomingWebOrder['items'][number], byName: () => Promise<Map<string, { product: Product; variantId: string }[]>>): Promise<SaleLine> {
+  const code = webCodeOf(item)
+  const codes = [text(item.sku, 80), text(item.webId, 80) ? `web:${text(item.webId, 80)}` : ''].filter(Boolean)
+  let found: Awaited<ReturnType<Store['findVariant']>> = null
+  for (const c of codes) {
+    const row = await s.db.prepare('SELECT variant_id FROM barcodes WHERE code = ?').bind(c).first<{ variant_id: string }>()
+    if (row && (found = await s.findVariant(row.variant_id))) break
+  }
+  if (!found) {
+    const same = (await byName()).get(plain(item.name)) ?? []
+    if (same.length === 1) found = await s.findVariant(same[0].variantId)
+  }
   return {
     variantId: found?.variant.id ?? '',
     name: found ? `${found.product.name}${found.variant.name !== 'Única' ? ` · ${found.variant.name}` : ''}` : text(item.name, 250),
@@ -96,14 +119,27 @@ async function lineOf(s: Store, item: IncomingWebOrder['items'][number]): Promis
     unitPrice: Math.round(item.unitPrice),
     taxRate: found?.product.taxRate ?? 19,
     unitCost: found?.variant.cost ?? 0,
-    ...(sku && !found ? { note: `SKU de la web: ${sku}` } : {}),
+    ...(code && !found ? { note: `Código web: ${code}` } : {}),
   }
 }
 
 export async function saveIncoming(s: Store, o: IncomingWebOrder): Promise<WebOrder> {
   const existing = (await s.db.prepare("SELECT data FROM web_orders WHERE json_extract(data, '$.externalId') = ? LIMIT 1").bind(o.externalId).first<{ data: string }>())?.data
   const prev = existing ? (JSON.parse(existing) as WebOrder) : null
-  const lines = prev?.saleId ? prev.lines : await Promise.all(o.items.map(i => lineOf(s, i)))
+  // Inventory names, loaded only if some product is not found by its code.
+  // One shared load even when several lines ask at the same time.
+  let names: Promise<Map<string, { product: Product; variantId: string }[]>> | null = null
+  const byName = () =>
+    (names ??= s.all<Product>('products').then(products => {
+      const map = new Map<string, { product: Product; variantId: string }[]>()
+      for (const p of products)
+        for (const v of p.variants) {
+          const key = plain(v.name === 'Única' ? p.name : `${p.name} ${v.name}`)
+          map.set(key, [...(map.get(key) ?? []), { product: p, variantId: v.id }])
+        }
+      return map
+    }))
+  const lines = prev?.saleId ? prev.lines : await Promise.all(o.items.map(i => lineOf(s, i, byName)))
   const inv = o.wantsInvoice ? o.invoice : null
   const order: WebOrder = {
     id: prev?.id ?? uid(),

@@ -164,14 +164,14 @@ function LinkLine({ order, index, onClose }: { order: WebOrder; index: number; o
   const { user } = useCurrentUser()
   const products = useProducts()
   const line = order.lines[index]
-  const sku = /SKU de la web: (.+)$/.exec(line.note ?? '')?.[1]
+  const sku = /(?:Código web|SKU de la web): (.+)$/.exec(line.note ?? '')?.[1]
   const link = useAction((v: { variantId: string }) => api.linkWebOrderLine({ id: order.id, index, variantId: v.variantId, saveSku: !!sku }, user!.id), [qk.webOrders, qk.products, qk.audit])
   return (
     <Modal open onClose={onClose} title={`Enlazar producto del pedido #${order.number}`} size="md">
       <p className="mb-3 text-sm">
-        En la web: <b>{line.name}</b> ({line.qty} × {money(line.unitPrice)}){sku ? ` · SKU ${sku}` : ' · sin SKU'}
+        En la web: <b>{line.name}</b> ({line.qty} × {money(line.unitPrice)})
       </p>
-      {sku && <p className="mb-3 text-xs text-ink-soft">El SKU {sku} quedará guardado como código de este producto, así el próximo pedido se reconoce solo.</p>}
+      {sku && <p className="mb-3 text-xs text-ink-soft">Queda recordado: el próximo pedido con este producto de la web se reconoce solo.</p>}
       {products.isLoading ? (
         <SkeletonRows rows={3} />
       ) : (
