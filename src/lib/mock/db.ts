@@ -1072,6 +1072,24 @@ export const api = {
     save()
     return sale
   },
+  async linkWebOrderLine(input: { id: string; index: number; variantId: string; saveSku?: boolean }, userId: string) {
+    await wait(300)
+    const o = db.webOrders.find(x => x.id === input.id)
+    const found = findVariant(input.variantId)
+    if (!o || !found || !o.lines[input.index]) throw new Error('Pedido o producto no encontrado')
+    const v = found.variant
+    o.lines[input.index] = {
+      ...o.lines[input.index],
+      variantId: v.id,
+      name: `${found.product.name}${v.name !== 'Única' ? ` · ${v.name}` : ''}`,
+      taxRate: found.product.taxRate,
+      unitCost: v.cost,
+      note: undefined,
+    }
+    log(userId, null, 'Producto de pedido web enlazado', `Pedido #${o.number}`)
+    save()
+    return o
+  },
   async setWebOrderStatus(id: string, status: WebOrder['status'], userId: string) {
     await wait(300)
     const o = db.webOrders.find(x => x.id === id)

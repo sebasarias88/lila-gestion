@@ -39,6 +39,7 @@ import type {
 import { cashAccountOf, cashSummaryOf } from '../../src/lib/ledger'
 import { needsCheck } from '../../src/lib/transfers'
 import { billPdf, factusConfigured, numberingRanges } from '../dian/factus'
+import { linkedLine } from '../webOrders'
 import { sendCreditNoteToDian, sendPayrollToDian, sendToDian } from '../dian/provider'
 import { defaultAccounts, defaultPaymentMethods } from './defaults'
 import type { Env } from '../env'
@@ -345,6 +346,14 @@ async function dianContext(s: Store, lines: Sale['lines']) {
     codes[l.variantId] = found?.variant.barcodes?.[0] ?? ''
   }
   return { methods: paymentMethods, codes }
+}
+
+/** How a web order was paid, as a payment method of the system. */
+function webPayment(method: string, amount: number): Payment {
+  const m = method.toLowerCase()
+  const id = m.includes('wompi') ? 'wompi' : m.includes('nequi') ? 'nequi' : m.includes('daviplata') ? 'daviplata' : m.includes('llave') || m.includes('bre-b') ? 'llave' : 'transferencia'
+  const account = id === 'nequi' ? 'nequi' : id === 'daviplata' ? 'daviplata' : 'bancolombia'
+  return { methodId: id, accountId: account, amount, surcharge: 0 }
 }
 
 async function validate(ctx: Ctx, sale: Sale) {
@@ -1360,6 +1369,8 @@ export const ops = {
     const o = (await s.get<WebOrder>('web_orders', input.id)) ?? fail('Pedido no encontrado')
     if (!o.paid) fail('El pedido no está pago')
     if (o.saleId) fail('Este pedido ya se facturó')
+    const unlinked = o.lines.filter(l => !l.variantId)
+    if (unlinked.length) fail(`Primero enlaza ${unlinked.length === 1 ? 'el producto' : `los ${unlinked.length} productos`} de la web con el inventario: ${unlinked.map(l => l.name).join(', ')}`)
     const lines = [...o.lines]
     if (o.shipping) lines.push({ variantId: 'p-fletes-v1', name: 'Fletes y domicilios', qty: 1, unitPrice: o.shipping, taxRate: 0, unitCost: 0, note: `Envío a ${o.city}` })
     let customerId: string | null = null
@@ -1369,12 +1380,12 @@ export const ops = {
         c = {
           id: uid(),
           name: o.customerName,
-          docType: o.customerDoc.length === 9 ? 'NIT' : 'CC',
+          docType: o.customerDocType ?? (o.customerDoc.length === 9 ? 'NIT' : 'CC'),
           docNumber: o.customerDoc,
-          email: '',
+          email: o.email ?? '',
           phone: o.phone,
           city: o.city,
-          address: '',
+          address: o.address ?? '',
           kind: o.priceList === 'distribuidor' ? 'mayorista' : 'detal',
           reminderEveryDays: 0,
         }
@@ -1392,12 +1403,32 @@ export const ops = {
       sellerId: ctx.user.id,
       customerId,
       lines,
-      payments: [{ methodId: o.paymentMethod.startsWith('Wompi') ? 'wompi' : 'transferencia', accountId: 'bancolombia', amount: total, surcharge: 0 }],
+      payments: [webPayment(o.paymentMethod, total)],
     })
     s.put('web_orders', { ...o, saleId: sale.id, branch: input.branch, status: 'preparando' })
     s.log(ctx.user.id, input.branch, 'Pedido web facturado', `Pedido #${o.number} → ${sale.number}`)
     await s.commit()
     return input.online ? validate(ctx, sale) : sale
+  },
+  /** A web product whose SKU was not found: the owner picks it from the inventory. */
+  async linkWebOrderLine(ctx: Ctx, input: { id: string; index: number; variantId: string; saveSku?: boolean }) {
+    const s = ctx.store
+    const o = (await s.get<WebOrder>('web_orders', input.id)) ?? fail('Pedido no encontrado')
+    if (o.saleId) fail('Este pedido ya se facturó')
+    const line = o.lines[input.index] ?? fail('Producto no encontrado en el pedido')
+    const found = (await s.findVariant(input.variantId)) ?? fail('Producto del inventario no encontrado')
+    const sku = /SKU de la web: (.+)$/.exec(line.note ?? '')?.[1]?.trim()
+    o.lines[input.index] = linkedLine(line, found.product, input.variantId)
+    s.put('web_orders', o)
+    // Next time this SKU arrives it is found by itself.
+    if (input.saveSku && sku && !(await ops.findByCode(ctx, sku))) {
+      found.variant.barcodes.push(sku)
+      s.put('products', found.product)
+      s.raw(s.db.prepare('INSERT INTO barcodes (code, variant_id) VALUES (?, ?)').bind(sku, input.variantId))
+    }
+    s.log(ctx.user.id, null, 'Producto de pedido web enlazado', `Pedido #${o.number}: ${line.name} → ${found.product.name} · ${found.variant.name}`)
+    await s.commit()
+    return o
   },
   async setWebOrderStatus(ctx: Ctx, id: string, status: WebOrder['status']) {
     const s = ctx.store

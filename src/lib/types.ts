@@ -476,9 +476,15 @@ export type InvoicingSettings = {
 
 export type WebOrder = {
   id: string
+  /** Id of the order in lilastore.com.co (Supabase); the same order sent twice updates this one. */
+  externalId?: string
   number: number
   customerName: string
+  customerDocType?: Customer['docType']
   customerDoc: string
+  email?: string
+  address?: string
+  delivery?: 'envio' | 'recogida'
   phone: string
   city: string
   priceList: PriceList
