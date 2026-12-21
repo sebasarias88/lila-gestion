@@ -32,7 +32,7 @@ export function CashPage() {
     <>
       <PageHeader
         title={`Caja ${branchName[branch]}`}
-        subtitle="Todo lo que entró y salió del cajón en el turno. El cierre es ciego: quien cierra cuenta el efectivo sin ver cuánto debería haber."
+        subtitle="Todo lo que entró y salió del cajón en el turno, y cuánto efectivo debería haber al cerrar."
         actions={
           <>
             <Button variant="secondary" icon={<Receipt className="size-4" />} onClick={() => setCollecting(true)} disabled={!open}>
