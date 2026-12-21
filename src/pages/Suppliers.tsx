@@ -67,7 +67,7 @@ export function SuppliersPage() {
     <>
       <PageHeader
         title="Proveedores"
-        subtitle="Cuánto se le debe a cada proveedor, qué facturas están pendientes y cada pago con el comprobante de egreso y la cuenta de donde salió la plata."
+        subtitle="Cuánto se le debe a cada proveedor, qué facturas están pendientes y cada pago con el comprobante de egreso y la cuenta de donde salió el dinero."
         actions={
           <Button icon={<Plus className="size-4" />} onClick={() => setEditing('new')}>
             Nuevo proveedor
@@ -330,7 +330,7 @@ export function PaySupplierModal({ supplier, pending, onClose }: { supplier: Sup
       <div className="grid gap-4">
         <MoneyInput label="Valor del pago" value={amount} onChange={setAmount} hint={`Se le debe ${money(owed)}. Si pagas más, queda como anticipo.`} />
         <div>
-          <span className="mb-1 block text-xs font-bold text-ink-soft">¿De dónde salió la plata?</span>
+          <span className="mb-1 block text-xs font-bold text-ink-soft">¿De dónde salió el dinero?</span>
           <Segmented
             value={source}
             onChange={setSource}
@@ -354,7 +354,7 @@ export function PaySupplierModal({ supplier, pending, onClose }: { supplier: Sup
             <Select label="Cliente (opcional)" value={customerId} onChange={setCustomerId} options={(customers.data ?? []).map(c => ({ value: c.id, label: c.name }))} placeholder="Elige el cliente" />
             <Input label="Referencia" value={ref} onChange={e => setRef(e.target.value)} placeholder="Factura de venta o número de consignación" />
             <p className="text-sm text-ink-soft sm:col-span-2">
-              Úsalo cuando el cliente le paga directo al proveedor: la plata nunca entra a las cuentas de Lila, pero baja lo que se le debe al proveedor. Si el cliente pagó así una venta del POS,
+              Úsalo cuando el cliente le paga directo al proveedor: el dinero nunca entra a las cuentas de Lila, pero baja lo que se le debe al proveedor. Si el cliente pagó así una venta del POS,
               elige el medio de pago “Consignación directa a proveedor” al cobrar.
             </p>
           </div>

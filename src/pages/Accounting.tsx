@@ -477,7 +477,7 @@ function ExportPackageButton() {
           <div onMouseDown={e => e.stopPropagation()} className="w-full max-w-md space-y-4 rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-3xl">
             <div className="text-lg font-extrabold">Paquete contable del mes</div>
             <p className="text-sm text-ink-soft">
-              Un Excel con todo el mes: ventas, notas crédito, compras con fletes, pagos a proveedores y de dónde salió la plata, gastos, movimientos de cada cuenta, cierres de caja, fiados, Addi y
+              Un Excel con todo el mes: ventas, notas crédito, compras con fletes, pagos a proveedores y de dónde salió el dinero, gastos, movimientos de cada cuenta, cierres de caja, fiados, Addi y
               Sistecrédito, nómina, libro diario y balance de prueba.
             </p>
             <Select value={month} onChange={setMonth} options={months.map(m => ({ value: m.toISOString(), label: label(m) }))} />

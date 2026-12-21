@@ -353,7 +353,7 @@ function CloseCash({ session, onClose }: { session: CashSession; onClose: () => 
           />
           {withdrawal > 0 && (
             <Select
-              label="¿A dónde va esa plata?"
+              label="¿A dónde va ese dinero?"
               value={withdrawalTo ?? 'duena'}
               onChange={v => setWithdrawalTo(v === 'duena' ? null : v)}
               options={[

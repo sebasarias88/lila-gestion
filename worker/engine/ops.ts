@@ -904,7 +904,7 @@ export const ops = {
     const dup = (await s.all<Purchase>('purchases', { ref: supplier.id })).find(p => p.invoiceNumber.trim().toUpperCase() === input.invoiceNumber.trim().toUpperCase())
     if (dup) fail(`La factura ${input.invoiceNumber} de ${supplier.name} ya está ingresada`)
     const freight = input.freight && input.freight.amount > 0 ? { ...input.freight, amount: Math.round(input.freight.amount) } : undefined
-    if (freight?.paidTo === 'transportadora' && !freight.accountId) fail('Elige de qué cuenta salió la plata del flete')
+    if (freight?.paidTo === 'transportadora' && !freight.accountId) fail('Elige de qué cuenta salió el dinero del flete')
     const units = input.lines.reduce((a, l) => a + l.qty, 0)
     if (units <= 0 || input.lines.some(l => !(l.qty > 0) || l.unitCost < 0)) fail('Revisa las cantidades y los costos')
     const freightUnit = freight ? freight.amount / units : 0
@@ -975,7 +975,7 @@ export const ops = {
     input: { supplierId: string; amount: number; accountId: string | null; purchaseIds?: string[]; note?: string; fromCustomer?: { customerId: string | null; name: string; ref: string } },
   ) {
     staffOnly(ctx)
-    if (!input.accountId && !input.fromCustomer) fail('Elige de dónde salió la plata')
+    if (!input.accountId && !input.fromCustomer) fail('Elige de dónde salió el dinero')
     const { accounts } = await settings(ctx.store)
     if (input.accountId && !accounts.some(a => a.id === input.accountId)) fail('Cuenta no encontrada')
     const { payment, supplier } = await supplierPayment(ctx, input)
@@ -1005,8 +1005,8 @@ export const ops = {
       if (!input.approvedBy) fail('Falta la autorización de la dueña con su PIN')
     }
     if (input.kind === 'pago_tarjeta' && to?.type !== 'tarjeta') fail('Elige la tarjeta de crédito que se paga')
-    if (input.kind === 'retiro' && !from) fail('Elige de dónde sale la plata')
-    if (input.kind === 'aporte' && !to) fail('Elige a qué cuenta entra la plata')
+    if (input.kind === 'retiro' && !from) fail('Elige de dónde sale el dinero')
+    if (input.kind === 'aporte' && !to) fail('Elige a qué cuenta entra el dinero')
     if (input.kind === 'traslado' && (!from || !to)) fail('Elige la cuenta de origen y la de destino')
     const session = branch ? await openSessionOf(s, branch) : null
     const move = await moneyMove(ctx, { kind: input.kind, from: from?.id ?? null, to: to?.id ?? null, amount: input.amount, note: input.note?.trim() ?? '', branch, sessionId: session?.id })

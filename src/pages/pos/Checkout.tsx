@@ -254,7 +254,7 @@ export function Checkout({ open, onClose, lines, docType, customer }: { open: bo
                       options={(suppliers.data ?? []).map(x => ({ value: x.id, label: x.name }))}
                       placeholder="Elige el proveedor"
                     />
-                    <p className="mt-1 text-xs text-ink-soft">La plata no entra a Lila: baja lo que se le debe a ese proveedor.</p>
+                    <p className="mt-1 text-xs text-ink-soft">El dinero no entra a Lila: baja lo que se le debe a ese proveedor.</p>
                   </div>
                 )}
                 {m.id === 'saldo' && (

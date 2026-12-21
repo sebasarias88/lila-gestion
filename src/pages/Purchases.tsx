@@ -271,7 +271,7 @@ function PurchaseForm({ draft, onClose }: { draft: Parsed; onClose: () => void }
         : lines.some(l => !l.matched)
           ? 'Asocia los productos nuevos o quítalos'
           : freight > 0 && freightTo === 'transportadora' && !freightAccount
-            ? 'Elige de dónde salió la plata del flete'
+            ? 'Elige de dónde salió el dinero del flete'
             : payType === 'contado' && !payAccount
               ? 'Elige de qué cuenta se pagó'
               : null
@@ -464,7 +464,7 @@ function PurchaseForm({ draft, onClose }: { draft: Parsed; onClose: () => void }
               {freightTo === 'transportadora' && (
                 <div className="grid gap-3 sm:grid-cols-2">
                   <Input label="Transportadora" value={carrier} onChange={e => setCarrier(e.target.value)} placeholder="Servientrega, Envía…" />
-                  <Select label="¿De dónde salió la plata?" value={freightAccount} onChange={setFreightAccount} options={accountOptions()} placeholder="Cuenta o caja" />
+                  <Select label="¿De dónde salió el dinero?" value={freightAccount} onChange={setFreightAccount} options={accountOptions()} placeholder="Cuenta o caja" />
                 </div>
               )}
             </div>
@@ -481,7 +481,7 @@ function PurchaseForm({ draft, onClose }: { draft: Parsed; onClose: () => void }
             ]}
           />
           {payType === 'contado' && (
-            <Select className="mt-3" label="¿De dónde salió la plata?" value={payAccount} onChange={setPayAccount} options={accountOptions()} placeholder="Cuenta, caja o tarjeta" />
+            <Select className="mt-3" label="¿De dónde salió el dinero?" value={payAccount} onChange={setPayAccount} options={accountOptions()} placeholder="Cuenta, caja o tarjeta" />
           )}
           <dl className="mt-4 space-y-1 text-sm">
             <Row k="Subtotal" v={money(subtotal)} />

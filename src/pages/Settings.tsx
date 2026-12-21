@@ -161,7 +161,7 @@ function PaymentMethodModal({ method, onClose, onSave }: { method: PaymentMethod
         )}
         {m.kind !== 'fiado' && (
           <Select
-            label="¿A qué cuenta entra la plata?"
+            label="¿A qué cuenta entra el dinero?"
             value={m.accountId ?? '__caja'}
             onChange={v => setM({ ...m, accountId: v === '__caja' ? null : v })}
             options={[{ value: '__caja', label: 'Caja de la sede (efectivo)' }, ...staticData.accounts.filter(a => a.type !== 'caja').map(a => ({ value: a.id, label: a.name }))]}
