@@ -251,7 +251,10 @@ function CloseCash({ session, onClose }: { session: CashSession; onClose: () => 
   const close = useAction(api.closeCash, moneyKeys)
   const summary = useCashSummary(session.id)
   const expected = summary.data?.expectedCash
-  const counted = bills.reduce((a, b) => a + b * (count[b] ?? 0), 0) + coins
+  /** Two ways to count: bill by bill, or just the final amount for a quick close. */
+  const [countMode, setCountMode] = useState<'bills' | 'total'>('bills')
+  const [total, setTotal] = useState(0)
+  const counted = countMode === 'total' ? total : bills.reduce((a, b) => a + b * (count[b] ?? 0), 0) + coins
   const left = counted - withdrawal
   const result = close.data
 
@@ -315,25 +318,38 @@ function CloseCash({ session, onClose }: { session: CashSession; onClose: () => 
         <>
           <div className="mb-4 flex items-start gap-2 rounded-xl bg-lila-50 p-3 text-sm">
             <Calculator className="mt-0.5 size-4 shrink-0 text-lila-600" />
-            Cuenta el efectivo por denominación. Abajo ves cuánto debería haber: si no cuadra, revisa antes de cerrar.
+            Cuenta el efectivo por billetes o escribe el total. Abajo ves cuánto debería haber: si no cuadra, revisa antes de cerrar.
           </div>
-          <div className="grid grid-cols-2 gap-2">
-            {bills.map(b => (
-              <label key={b} className="flex items-center justify-between gap-2 rounded-xl border border-line px-3 py-2">
-                <span className="font-bold tabular">{money(b)}</span>
-                <input
-                  inputMode="numeric"
-                  value={count[b] ?? ''}
-                  placeholder="0"
-                  onChange={e => setCount(c => ({ ...c, [b]: Number(e.target.value.replace(/\D/g, '')) || 0 }))}
-                  className="w-16 rounded-lg border border-line px-2 py-1 text-center font-bold"
-                />
-              </label>
-            ))}
-            <div className="col-span-2">
-              <MoneyInput label="Monedas" value={coins} onChange={setCoins} />
+          <Segmented
+            className="mb-3"
+            value={countMode}
+            onChange={setCountMode}
+            options={[
+              { value: 'bills', label: 'Por billetes' },
+              { value: 'total', label: 'Valor total' },
+            ]}
+          />
+          {countMode === 'total' ? (
+            <MoneyInput label="¿Cuánto efectivo hay en la caja?" value={total} onChange={setTotal} />
+          ) : (
+            <div className="grid grid-cols-2 gap-2">
+              {bills.map(b => (
+                <label key={b} className="flex items-center justify-between gap-2 rounded-xl border border-line px-3 py-2">
+                  <span className="font-bold tabular">{money(b)}</span>
+                  <input
+                    inputMode="numeric"
+                    value={count[b] ?? ''}
+                    placeholder="0"
+                    onChange={e => setCount(c => ({ ...c, [b]: Number(e.target.value.replace(/\D/g, '')) || 0 }))}
+                    className="w-16 rounded-lg border border-line px-2 py-1 text-center font-bold"
+                  />
+                </label>
+              ))}
+              <div className="col-span-2">
+                <MoneyInput label="Monedas" value={coins} onChange={setCoins} />
+              </div>
             </div>
-          </div>
+          )}
           <div className="mt-4 space-y-2 rounded-xl bg-muted p-3">
             <div className="flex justify-between font-extrabold">
               <span>Total contado</span>

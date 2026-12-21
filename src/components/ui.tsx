@@ -274,7 +274,14 @@ export function Table({ head, children, mobile = 'cards' }: { head: ReactNode[];
   useLayoutEffect(() => {
     const table = ref.current
     if (!table) return
-    const labels = [...table.querySelectorAll('thead th')].map(th => th.textContent?.trim() ?? '')
+    const heads = [...table.querySelectorAll('thead th')]
+    const labels = heads.map(th => th.textContent?.trim() ?? '')
+    // A column whose cells are right-aligned (amounts) gets a right-aligned title too.
+    const first = table.querySelector('tbody tr')
+    heads.forEach((th, i) => {
+      const td = first?.children[i]
+      th.classList.toggle('text-right', !!td?.classList.contains('text-right'))
+    })
     table.querySelectorAll('tbody tr').forEach(tr => {
       let col = 0
       for (const td of tr.children) {
