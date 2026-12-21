@@ -115,7 +115,7 @@ export function Checkout({ open, onClose, lines, docType, customer }: { open: bo
                 <div>
                   <div className="font-extrabold">Aceptada por la DIAN</div>
                   <div className="text-sm">
-                    {docTypeName[done.docType]} {done.number}
+                    {docTypeName[done.docType]} {done.dianNumber ?? done.number}
                   </div>
                 </div>
               </div>
@@ -144,7 +144,7 @@ export function Checkout({ open, onClose, lines, docType, customer }: { open: bo
                   icon={<MessageCircle className="size-4" />}
                   onClick={() =>
                     openExternal(
-                      `https://wa.me/57${customer.phone}?text=${encodeURIComponent(`Hola ${customer.name}, gracias por tu compra en Lila Store 💜. Tu ${done.docType === 'pos' ? 'tiquete' : 'factura'} ${done.number} por ${money(done.total)} llegó también a tu correo.`)}`,
+                      `https://wa.me/57${customer.phone}?text=${encodeURIComponent(`Hola ${customer.name}, gracias por tu compra en Lila Store 💜. Tu ${done.docType === 'pos' ? 'tiquete' : 'factura'} ${done.dianNumber ?? done.number} por ${money(done.total)} llegó también a tu correo.`)}`,
                     )
                   }
                 >
