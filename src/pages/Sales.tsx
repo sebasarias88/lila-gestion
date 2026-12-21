@@ -29,7 +29,13 @@ export function SalesPage() {
     const term = q.trim().toLowerCase()
     return (sales.data ?? [])
       .filter(s => scope === 'all' || s.branch === branch)
-      .filter(s => !term || s.number.toLowerCase().includes(term) || (customers.data?.find(c => c.id === s.customerId)?.name ?? '').toLowerCase().includes(term))
+      .filter(
+        s =>
+          !term ||
+          s.number.toLowerCase().includes(term) ||
+          (s.dianNumber ?? '').toLowerCase().includes(term) ||
+          (customers.data?.find(c => c.id === s.customerId)?.name ?? '').toLowerCase().includes(term),
+      )
       .slice(0, 120)
   }, [sales.data, scope, branch, q, customers.data])
 
@@ -76,7 +82,8 @@ export function SalesPage() {
             {rows.map(s => (
               <tr key={s.id} className="hover:bg-lila-50/50">
                 <td className="px-4 py-3">
-                  <div className="font-bold">{s.number}</div>
+                  <div className="font-bold">{s.dianNumber ?? s.number}</div>
+                  {s.dianNumber && <div className="text-xs text-ink-soft">Ref. {s.number}</div>}
                   <div className="text-xs text-ink-soft">
                     {s.docType === 'pos' ? 'Tiquete POS' : s.docType === 'interna' ? 'Sin doc. electrónico' : 'Factura'} · {s.priceList === 'detal' ? 'Detal' : 'Distribuidor'}
                   </div>
@@ -115,7 +122,7 @@ export function SalesPage() {
           </Table>
         )}
       </Card>
-      <Modal open={!!view} onClose={() => setView(null)} title={view?.number ?? ''} size="md">
+      <Modal open={!!view} onClose={() => setView(null)} title={view?.dianNumber ?? view?.number ?? ''} size="md">
         {view && (
           <div className="space-y-4">
             <div className="rounded-2xl bg-muted p-3">

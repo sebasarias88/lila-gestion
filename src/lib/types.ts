@@ -126,6 +126,11 @@ export type Sale = {
   /** Last answer of the DIAN when it rejected the document. */
   dianMessage?: string
   cufe: string | null
+  /** Official number in the DIAN numbering range, given by the provider (Factus). */
+  dianNumber?: string
+  /** Link encoded in the QR of the invoice and public page of the document. */
+  dianQr?: string
+  dianUrl?: string
   priceList: PriceList
   branch: BranchId
   sellerId: string
@@ -163,6 +168,8 @@ export type CreditNote = {
   dianStatus?: DianStatus
   cude?: string | null
   dianMessage?: string
+  /** Official number of the credit note in its DIAN range (from Factus). */
+  dianNumber?: string
   userId?: string
   branch?: BranchId
 }
@@ -454,6 +461,9 @@ export type InvoicingSettings = {
   validUntil: string
   /** Clave técnica of the numbering range (from the DIAN, used for the CUFE). */
   technicalKey?: string
+  /** Factus numbering ranges used for invoices and credit notes (only needed when several are active). */
+  factusRangeId?: number
+  factusCreditNoteRangeId?: number
   /** Prefix authorized for contingency invoices (when the store has no internet). */
   contingencyPrefix?: string
   /** WhatsApp message sent with a quote. {cliente}, {numero}, {total}, {vigencia}, {productos}, {tienda} are replaced. */
@@ -466,14 +476,22 @@ export type InvoicingSettings = {
 
 export type WebOrder = {
   id: string
+  /** Id of the order in lilastore.com.co (Supabase); the same order sent twice updates this one. */
+  externalId?: string
   number: number
   customerName: string
+  customerDocType?: Customer['docType']
   customerDoc: string
+  email?: string
+  address?: string
+  delivery?: 'envio' | 'recogida'
   phone: string
   city: string
   priceList: PriceList
   lines: SaleLine[]
   shipping: number
+  /** Payment-method surcharge charged on the web (already inside `total`). */
+  surcharge?: number
   total: number
   paymentMethod: string
   paid: boolean

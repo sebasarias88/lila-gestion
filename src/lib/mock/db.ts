@@ -986,6 +986,16 @@ export const api = {
     log(userId, input.branch, 'Usuario creado', `${input.name} (${input.role === 'owner' ? 'dueña' : 'vendedora'})`, 'warning')
     save()
   },
+  /** The demo never talks to Factus: documents are simulated. */
+  async factusStatus() {
+    return { mode: 'simulated' as 'simulated' | 'live', configured: false, environment: null as 'pruebas' | 'produccion' | null }
+  },
+  async factusRanges(): Promise<unknown[]> {
+    throw new Error('En el demo no hay conexión con Factus')
+  },
+  async saleDianPdf(_saleId: string): Promise<{ fileName: string; base64: string }> {
+    throw new Error('En el demo no hay conexión con Factus')
+  },
   async updateInvoicing(patch: Partial<InvoicingSettings>, userId: string) {
     await wait(300)
     Object.assign(db.invoicing, patch)
@@ -1061,6 +1071,24 @@ export const api = {
     log(input.userId, input.branch, 'Pedido web facturado', `Pedido #${o.number} → ${sale.number}`)
     save()
     return sale
+  },
+  async linkWebOrderLine(input: { id: string; index: number; variantId: string; saveSku?: boolean }, userId: string) {
+    await wait(300)
+    const o = db.webOrders.find(x => x.id === input.id)
+    const found = findVariant(input.variantId)
+    if (!o || !found || !o.lines[input.index]) throw new Error('Pedido o producto no encontrado')
+    const v = found.variant
+    o.lines[input.index] = {
+      ...o.lines[input.index],
+      variantId: v.id,
+      name: `${found.product.name}${v.name !== 'Única' ? ` · ${v.name}` : ''}`,
+      taxRate: found.product.taxRate,
+      unitCost: v.cost,
+      note: undefined,
+    }
+    log(userId, null, 'Producto de pedido web enlazado', `Pedido #${o.number}`)
+    save()
+    return o
   },
   async setWebOrderStatus(id: string, status: WebOrder['status'], userId: string) {
     await wait(300)

@@ -13,4 +13,15 @@ export interface Env {
   ASSISTANT_FAKE?: string
   /** Secret (wrangler secret put). Token of the Telegram bot from @BotFather. */
   TELEGRAM_BOT_TOKEN?: string
+  /** PBKDF2 work factor for passwords. Leave empty on the free plan; 100000 with Workers Paid. */
+  AUTH_ITERATIONS?: string
+  /** Electronic invoicing provider (Factus). Sandbox: https://api-sandbox.factus.com.co */
+  FACTUS_BASE_URL?: string
+  /** Secrets (wrangler secret put): Factus OAuth client and API user. */
+  FACTUS_CLIENT_ID?: string
+  FACTUS_CLIENT_SECRET?: string
+  FACTUS_USERNAME?: string
+  FACTUS_PASSWORD?: string
+  /** Secret shared with lilastore.com.co to sign the web orders it sends (HMAC-SHA256). */
+  WEB_ORDERS_SECRET?: string
 }

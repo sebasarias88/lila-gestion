@@ -1,3 +1,4 @@
+import qrcode from 'qrcode-generator'
 import type { Customer, Sale } from '@/lib/types'
 import { branchName, dateTime, money, taxOf } from '@/lib/format'
 import { staticData } from '@/lib/backend'
@@ -19,6 +20,21 @@ function FakeQr({ seed }: { seed: string }) {
   )
 }
 
+/** Real QR of the electronic invoice (the DIAN lookup link that Factus returns). */
+function DianQr({ value }: { value: string }) {
+  const qr = qrcode(0, 'M')
+  qr.addData(value)
+  qr.make()
+  const n = qr.getModuleCount()
+  const cells: string[] = []
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (qr.isDark(y, x)) cells.push(`M${x} ${y}h1v1h-1z`)
+  return (
+    <svg viewBox={`-2 -2 ${n + 4} ${n + 4}`} className="mx-auto size-28" shapeRendering="crispEdges" role="img" aria-label="Código QR de la factura electrónica">
+      <path d={cells.join('')} fill="#000" />
+    </svg>
+  )
+}
+
 export function Ticket({ sale, customer }: { sale: Sale; customer?: Customer | null }) {
   const taxByRate = new Map<number, number>()
   sale.lines.forEach(l => taxByRate.set(l.taxRate, (taxByRate.get(l.taxRate) ?? 0) + taxOf(l.unitPrice * l.qty, l.taxRate)))
@@ -32,7 +48,8 @@ export function Ticket({ sale, customer }: { sale: Sale; customer?: Customer | n
         <div>{inv.taxRegime || 'Responsable de IVA'}</div>
         <div>Sede {branchName[sale.branch]}</div>
         <div className="mt-2 font-bold whitespace-pre-line">{docTitle}</div>
-        <div className="font-bold">No. {sale.number}</div>
+        <div className="font-bold">No. {sale.dianNumber ?? sale.number}</div>
+        {sale.dianNumber && <div>Ref. interna {sale.number}</div>}
         <div>{dateTime(sale.createdAt)}</div>
         {sale.docType !== 'interna' && (
           <div className="mt-1">
@@ -79,12 +96,14 @@ export function Ticket({ sale, customer }: { sale: Sale; customer?: Customer | n
         <div className="text-center font-bold">Comprobante interno. No es factura electrónica.</div>
       ) : sale.cufe ? (
         <>
-          <FakeQr seed={sale.cufe} />
+          {sale.dianQr ? <DianQr value={sale.dianQr} /> : <FakeQr seed={sale.cufe} />}
           <div className="mt-1 break-all text-[9px]">CUFE: {sale.cufe}</div>
           <div className="mt-1 text-center">Validado por la DIAN</div>
         </>
       ) : (
-        <div className="text-center font-bold">Pendiente de envío a la DIAN (sin internet). Se enviará automáticamente.</div>
+        <div className="text-center font-bold">
+          {sale.dianStatus === 'rechazada' ? 'Documento en revisión con la DIAN. Se corrige y se reenvía.' : 'Pendiente de envío a la DIAN. Se enviará automáticamente.'}
+        </div>
       )}
       <div className="mt-3 text-center">¡Gracias por tu compra! 💜</div>
       <div className="text-center">lilastore.com.co</div>

@@ -22,8 +22,28 @@ const enc = new TextEncoder()
 const hex = (buf: ArrayBuffer | Uint8Array) => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('')
 const fromHex = (h: string) => new Uint8Array(h.match(/.{2}/g)!.map(b => parseInt(b, 16)))
 
+/*
+ * Work factor of the password hash. The free Workers plan allows ~10 ms of CPU per request,
+ * so the default is light enough to sign in there; brute force is still stopped by the login
+ * quota and the PIN lockout. With the paid plan set AUTH_ITERATIONS (e.g. 100000) and every
+ * password and PIN is re-protected with it the next time its owner signs in.
+ */
+let passwordIterations = 10_000
+let pinIterations = 5_000
+
+/** Reads the work factor of this deployment (called once per request). */
+export function configureAuth(env: Env) {
+  const n = Number(env.AUTH_ITERATIONS)
+  if (Number.isFinite(n) && n >= 1_000 && n <= 600_000) {
+    passwordIterations = Math.round(n)
+    pinIterations = Math.max(5_000, Math.round(n / 5))
+  }
+}
+
+const iterationsOf = (stored: string | null) => Number(stored?.split('$')[0] ?? 0)
+
 /** PBKDF2-SHA256 (the strongest key derivation Workers offer natively). Format: iterations$salt$hash. */
-export async function hashSecret(secret: string, iterations = 100_000): Promise<string> {
+export async function hashSecret(secret: string, iterations = passwordIterations): Promise<string> {
   const salt = crypto.getRandomValues(new Uint8Array(16))
   return `${iterations}$${hex(salt)}$${await derive(secret, salt, iterations)}`
 }
@@ -139,7 +159,7 @@ export async function authRoute(request: Request, env: Env, path: string): Promi
     const user: User = { id: uid(), name: b.name.trim(), role: 'owner', branch: null, maxDiscountPct: 100, active: true }
     await db
       .prepare('INSERT INTO users (id, email, password_hash, pin_hash, role, active, data) VALUES (?, ?, ?, ?, ?, 1, ?)')
-      .bind(user.id, b.email.toLowerCase(), await hashSecret(b.password), await hashSecret(b.pin, 20_000), 'owner', JSON.stringify(user))
+      .bind(user.id, b.email.toLowerCase(), await hashSecret(b.password), await hashSecret(b.pin, pinIterations), 'owner', JSON.stringify(user))
       .run()
     // Starting settings (only the ones not there yet, so a re-run never overwrites changes).
     const s = new Store(db)
@@ -167,6 +187,12 @@ export async function authRoute(request: Request, env: Env, path: string): Promi
       : null
     const ok = row && row.active && (await verifySecret(b.password ?? '', row.password_hash))
     if (!ok) return errorResponse(401, 'Correo o contraseña incorrectos')
+    // Stronger work factor configured since this password was saved: re-protect it now.
+    if (iterationsOf(row.password_hash) < passwordIterations)
+      await db
+        .prepare('UPDATE users SET password_hash = ? WHERE id = ?')
+        .bind(await hashSecret(b.password ?? '', passwordIterations), row.id)
+        .run()
     return startSession(env, request, JSON.parse(row.data) as User)
   }
 
@@ -195,6 +221,11 @@ export async function authRoute(request: Request, env: Env, path: string): Promi
       return 'PIN incorrecto. El intento queda registrado en auditoría.'
     }
     await db.prepare('UPDATE sessions SET failed_pins = 0, locked_until = NULL WHERE token_hash = ?').bind(tokenHash).run()
+    if (iterationsOf(target._pin) < pinIterations)
+      await db
+        .prepare('UPDATE users SET pin_hash = ? WHERE id = ?')
+        .bind(await hashSecret(String(pin), pinIterations), target.id)
+        .run()
     return publicUser(target)
   }
 
@@ -235,7 +266,7 @@ export const userOps = {
     const user: User = { id: uid(), name: input.name.trim(), role: input.role, branch: input.role === 'owner' ? null : input.branch, maxDiscountPct: input.maxDiscountPct ?? 0, active: true }
     await s.db
       .prepare('INSERT INTO users (id, email, password_hash, pin_hash, role, active, data) VALUES (?, ?, ?, ?, ?, 1, ?)')
-      .bind(user.id, input.email?.toLowerCase() ?? null, input.email ? await hashSecret(input.password!) : null, await hashSecret(input.pin, 20_000), user.role, JSON.stringify(user))
+      .bind(user.id, input.email?.toLowerCase() ?? null, input.email ? await hashSecret(input.password!) : null, await hashSecret(input.pin, pinIterations), user.role, JSON.stringify(user))
       .run()
     s.log(actor.id, user.branch, 'Usuario creado', `${user.name} (${user.role === 'owner' ? 'dueña' : 'vendedora'})`, 'warning')
     await s.commit()
@@ -258,7 +289,7 @@ export const userOps = {
     const stmts = [s.db.prepare('UPDATE users SET data = ?, active = ? WHERE id = ?').bind(JSON.stringify(next), next.active ? 1 : 0, id)]
     if (patch.pin !== undefined) {
       if (!validPin(patch.pin)) throw new Error('El PIN debe tener de 4 a 6 números')
-      stmts.push(s.db.prepare('UPDATE users SET pin_hash = ? WHERE id = ?').bind(await hashSecret(patch.pin, 20_000), id))
+      stmts.push(s.db.prepare('UPDATE users SET pin_hash = ? WHERE id = ?').bind(await hashSecret(patch.pin, pinIterations), id))
     }
     if (patch.password !== undefined) {
       if (!validPassword(patch.password)) throw new Error('La contraseña debe tener 8 o más caracteres')
