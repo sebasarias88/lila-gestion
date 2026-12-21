@@ -127,7 +127,7 @@ export function WebOrdersPage() {
                         loading={invoice.isPending && invoice.variables?.id === o.id}
                         onClick={async () => {
                           const sale = await invoice.mutateAsync({ id: o.id, branch: shipFrom, userId: user!.id, online })
-                          toast.success(`${o.wantsInvoice ? 'Factura' : 'Tiquete'} ${sale.number} emitido. Inventario de ${branchName[shipFrom]} actualizado.`)
+                          toast.success(`${o.wantsInvoice ? 'Factura' : 'Tiquete'} ${sale.dianNumber ?? sale.number} emitido. Inventario de ${branchName[shipFrom]} actualizado.`)
                         }}
                       >
                         Facturar y preparar
