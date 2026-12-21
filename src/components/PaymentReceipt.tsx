@@ -1,6 +1,7 @@
 import type { BranchId, Customer } from '@/lib/types'
 import { branchName, dateOnly, dateTime, money } from '@/lib/format'
 import { staticData } from '@/lib/backend'
+import { useOfficialNumber } from '@/lib/queries'
 
 export type ReceiptData = {
   number: string
@@ -21,6 +22,7 @@ export type ReceiptData = {
 
 /** "Recibo de caja" for a payment on credit, printed on the 80 mm POS printer for the customer. */
 export function PaymentReceipt({ r, customer }: { r: ReceiptData; customer: Customer }) {
+  const official = useOfficialNumber()
   const inv = staticData.invoicing
   const method =
     r.methodId === 'proveedor' ? `Consignó al proveedor${r.supplierName ? ` ${r.supplierName}` : ''}` : (staticData.paymentMethods.find(m => m.id === r.methodId)?.name ?? r.methodId ?? '')
@@ -53,7 +55,7 @@ export function PaymentReceipt({ r, customer }: { r: ReceiptData; customer: Cust
         r.applied.map(a => (
           <div key={a.ref} className="flex justify-between">
             <span>
-              {a.ref}
+              {official(a.ref)}
               {a.left !== undefined && <span>{a.left > 0 ? ` (queda ${money(a.left)})` : ' (pagada)'}</span>}
             </span>
             <span>{money(a.amount)}</span>
@@ -75,7 +77,7 @@ export function PaymentReceipt({ r, customer }: { r: ReceiptData; customer: Cust
           {r.pending.map(p => (
             <div key={p.ref} className="flex justify-between">
               <span>
-                {p.ref} · {dateOnly(p.at)}
+                {official(p.ref)} · {dateOnly(p.at)}
               </span>
               <span>{money(p.balance)}</span>
             </div>
