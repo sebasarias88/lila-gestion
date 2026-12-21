@@ -770,7 +770,7 @@ export const ops = {
       'warning',
     )
     await s.commit()
-    if (input.online !== false && cn.dianStatus === 'pendiente') await validateCreditNote(ctx, sale.id, cn.id)
+    if (input.online !== false && cn.dianStatus === 'pendiente') return (await validateCreditNote(ctx, sale.id, cn.id)).dianNumber ?? number
     return number
   },
   /** Sends a credit note again (made without internet or rejected). */

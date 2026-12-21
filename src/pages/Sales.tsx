@@ -132,7 +132,7 @@ export function SalesPage() {
             {view.creditNotes.map(c => (
               <div key={c.id} className="rounded-2xl border border-bad/30 bg-bad-soft p-3 text-sm">
                 <div className="font-bold text-bad">
-                  {c.dianStatus === 'no_aplica' ? 'Devolución interna' : 'Nota crédito electrónica'} {c.number} · {money(c.amount)}
+                  {c.dianStatus === 'no_aplica' ? 'Devolución interna' : 'Nota crédito electrónica'} {c.dianNumber ?? c.number} · {money(c.amount)}
                 </div>
                 <div className="text-ink-soft">
                   {dateTime(c.createdAt)} · {c.reason} · autorizó {staticData.users.find(u => u.id === c.approvedBy)?.name}
