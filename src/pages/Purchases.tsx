@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
+import { QtyInput } from '@/components/QtyInput'
 import toast from 'react-hot-toast'
 import { FileCode2, FileUp, PackagePlus, Plus, Trash2, Truck, UserPlus } from 'lucide-react'
 import { api, mode } from '@/lib/backend'
@@ -396,11 +397,10 @@ function PurchaseForm({ draft, onClose }: { draft: Parsed; onClose: () => void }
                     )}
                   </td>
                   <td className="px-2 py-2">
-                    <input
-                      type="number"
+                    <QtyInput
                       min={1}
                       value={l.qty}
-                      onChange={e => setLine(l.key, { qty: Math.max(1, Number(e.target.value)) })}
+                      onChange={n => setLine(l.key, { qty: n })}
                       className="h-9 w-full rounded-lg border border-line px-2 text-center tabular"
                     />
                   </td>

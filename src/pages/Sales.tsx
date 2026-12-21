@@ -9,6 +9,7 @@ import type { RefundMethod, Sale } from '@/lib/types'
 import { Badge, Button, Card, Empty, Input, Modal, PageHeader, Segmented, Select, SkeletonRows, Table } from '@/components/ui'
 import { PinDialog } from '@/components/PinDialog'
 import { Ticket } from '@/components/Ticket'
+import { QtyInput } from '@/components/QtyInput'
 import { ScanButton } from '@/components/CameraScanner'
 import { accountOptions } from './Suppliers'
 
@@ -192,7 +193,7 @@ function FindInvoice({ onClose, onFound }: { onClose: () => void; onFound: (s: S
     setBusy(true)
     try {
       const sale = await api.findSale(value)
-      if (!sale) toast.error('No encontramos esa factura. Revisa el número (con el prefijo, ej. LG1234).')
+      if (!sale) toast.error('No encontramos esa factura. Revisa el número completo, con su prefijo.')
       else if (sale.status === 'anulada') toast.error(`${sale.number} ya está anulada por completo`)
       else onFound(sale)
     } finally {
@@ -294,7 +295,7 @@ function ReturnFlow({ sale, onClose }: { sale: Sale; onClose: () => void }) {
       <Modal
         open
         onClose={onClose}
-        title={`Anular o devolver · ${sale.number}`}
+        title={`Anular o devolver · ${sale.dianNumber ?? sale.number}`}
         size="lg"
         footer={
           <>
@@ -332,12 +333,11 @@ function ReturnFlow({ sale, onClose }: { sale: Sale; onClose: () => void }) {
                     Vendidos {l.qty} · {money(l.unitPrice)} c/u
                   </div>
                 </div>
-                <input
-                  type="number"
+                <QtyInput
                   min={0}
                   max={max}
                   value={qty[l.variantId] ?? 0}
-                  onChange={e => setQty(q => ({ ...q, [l.variantId]: Math.min(max, Math.max(0, Number(e.target.value) || 0)) }))}
+                  onChange={n => setQty(q => ({ ...q, [l.variantId]: n }))}
                   className="w-20 rounded-lg border border-line px-2 py-1 text-center font-bold tabular"
                 />
               </div>
