@@ -60,6 +60,21 @@ export function Checkout({ open, onClose, lines, docType, customer }: { open: bo
   const saldoUsed = drafts.filter(d => d.methodId === 'saldo').reduce((a, d) => a + d.amount, 0)
   const canPay = remaining === 0 && drafts.every(d => d.amount > 0 && (d.methodId !== 'proveedor' || d.supplierId)) && saldoUsed <= inFavor && (cashDue === 0 || received >= cashDue)
 
+  /**
+   * Choosing "saldo a favor" for more than the customer has: that line takes the whole
+   * balance and the rest goes to a new cash line, so the cashier only has to confirm.
+   */
+  const pickMethod = (ds: Draft[], key: string, methodId: string): Draft[] => {
+    const next = ds.map(x => (x.key === key ? { ...x, methodId } : x))
+    if (methodId !== 'saldo') return next
+    const usedElsewhere = next.filter(x => x.key !== key && x.methodId === 'saldo').reduce((a, x) => a + x.amount, 0)
+    const available = Math.max(0, inFavor - usedElsewhere)
+    const line = next.find(x => x.key === key)!
+    if (line.amount <= available || available === 0) return next
+    const rest = line.amount - available
+    return [...next.map(x => (x.key === key ? { ...x, amount: available } : x)), { key: uid(), methodId: 'efectivo', amount: rest }]
+  }
+
   /** Split payment: the new method takes what is missing, or half of the last line. */
   const addMethod = () =>
     setDrafts(ds => {
@@ -207,7 +222,7 @@ export function Checkout({ open, onClose, lines, docType, customer }: { open: bo
                 <Select
                   label={i === 0 ? 'Medio de pago' : `Medio de pago ${i + 1}`}
                   value={d.methodId}
-                  onChange={v => setDrafts(ds => ds.map(x => (x.key === d.key ? { ...x, methodId: v } : x)))}
+                  onChange={v => setDrafts(ds => pickMethod(ds, d.key, v))}
                   options={methods.map(mm => ({
                     value: mm.id,
                     label: mm.name,
