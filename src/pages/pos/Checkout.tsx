@@ -22,6 +22,8 @@ export function Checkout({ open, onClose, lines, docType, customer }: { open: bo
   const [drafts, setDrafts] = useState<Draft[]>([])
   const [received, setReceived] = useState(0)
   const [done, setDone] = useState<Sale | null>(null)
+  /** The cart clears its customer right after the sale, so the receipt keeps its own copy. */
+  const [doneCustomer, setDoneCustomer] = useState<Customer | null>(null)
   const create = useAction(api.createSale, [qk.sales, qk.products, qk.receivables, qk.credit, qk.audit, qk.purchases, qk.supplierPayments])
   const suppliers = useSuppliers()
   const credit = useCustomerCredit(open ? (customer?.id ?? null) : null)
@@ -91,6 +93,7 @@ export function Checkout({ open, onClose, lines, docType, customer }: { open: bo
       toast.error((e as Error).message)
       return
     }
+    setDoneCustomer(customer)
     setDone(sale)
     cart.clear()
     if (payments.some(p => staticData.paymentMethods.find(m => m.id === p.methodId)?.opensDrawer)) toast('Cajón abierto', { icon: '🗄️', duration: 1500 })
@@ -138,13 +141,13 @@ export function Checkout({ open, onClose, lines, docType, customer }: { open: bo
               <Button icon={<Printer className="size-4" />} onClick={() => printPage()}>
                 Imprimir ticket
               </Button>
-              {customer?.phone && (
+              {doneCustomer?.phone && (
                 <Button
                   variant="secondary"
                   icon={<MessageCircle className="size-4" />}
                   onClick={() =>
                     openExternal(
-                      `https://wa.me/57${customer.phone}?text=${encodeURIComponent(`Hola ${customer.name}, gracias por tu compra en Lila Store 💜. Tu ${done.docType === 'pos' ? 'tiquete' : 'factura'} ${done.dianNumber ?? done.number} por ${money(done.total)} llegó también a tu correo.`)}`,
+                      `https://wa.me/57${doneCustomer.phone}?text=${encodeURIComponent(`Hola ${doneCustomer.name}, gracias por tu compra en Lila Store 💜. Tu ${done.docType === 'pos' ? 'tiquete' : 'factura'} ${done.dianNumber ?? done.number} por ${money(done.total)} llegó también a tu correo.`)}`,
                     )
                   }
                 >
@@ -157,7 +160,7 @@ export function Checkout({ open, onClose, lines, docType, customer }: { open: bo
             </div>
           </div>
           <div className="max-h-[60vh] overflow-auto rounded-2xl bg-muted p-3">
-            <Ticket sale={done} customer={customer} />
+            <Ticket sale={done} customer={doneCustomer} />
           </div>
         </div>
       </Modal>
