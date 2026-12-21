@@ -121,7 +121,7 @@ async function customerInvoices(s: Store, customerId: string) {
   }
   const invoices = [...open.values()].map(i => ({ ...i, balance: i.amount - i.paid })).filter(i => i.balance > 0)
   const debt = invoices.reduce((a, i) => a + i.balance, 0)
-  return { invoices, unallocated, balance: debt - unallocated }
+  return { invoices, unallocated, debt, balance: debt - unallocated }
 }
 
 /** Splits a payment over the open invoices, oldest first (or the ones given first). */
@@ -280,8 +280,9 @@ async function saveSale(
       const amount = p.amount + p.surcharge
       if (m.id === 'saldo') {
         // The credit in favor (from a return) pays this sale: the payments that made it now cover this invoice.
-        const { balance } = await customerInvoices(s, input.customerId!)
-        if (-balance < amount - 1) fail(`El cliente solo tiene ${cop(Math.max(0, -balance))} de saldo a favor`)
+        // Only the credit in favor counts: what the customer owes on credit is never netted here (the owner decides that).
+        const { unallocated } = await customerInvoices(s, input.customerId!)
+        if (unallocated < amount - 1) fail(`El cliente solo tiene ${cop(Math.max(0, unallocated))} de saldo a favor`)
         s.put('credit_movements', {
           id: uid(),
           customerId: input.customerId!,
@@ -770,7 +771,7 @@ export const ops = {
       'warning',
     )
     await s.commit()
-    if (input.online !== false && cn.dianStatus === 'pendiente') await validateCreditNote(ctx, sale.id, cn.id)
+    if (input.online !== false && cn.dianStatus === 'pendiente') return (await validateCreditNote(ctx, sale.id, cn.id)).dianNumber ?? number
     return number
   },
   /** Sends a credit note again (made without internet or rejected). */
@@ -903,7 +904,7 @@ export const ops = {
     const dup = (await s.all<Purchase>('purchases', { ref: supplier.id })).find(p => p.invoiceNumber.trim().toUpperCase() === input.invoiceNumber.trim().toUpperCase())
     if (dup) fail(`La factura ${input.invoiceNumber} de ${supplier.name} ya está ingresada`)
     const freight = input.freight && input.freight.amount > 0 ? { ...input.freight, amount: Math.round(input.freight.amount) } : undefined
-    if (freight?.paidTo === 'transportadora' && !freight.accountId) fail('Elige de qué cuenta salió la plata del flete')
+    if (freight?.paidTo === 'transportadora' && !freight.accountId) fail('Elige de qué cuenta salió el dinero del flete')
     const units = input.lines.reduce((a, l) => a + l.qty, 0)
     if (units <= 0 || input.lines.some(l => !(l.qty > 0) || l.unitCost < 0)) fail('Revisa las cantidades y los costos')
     const freightUnit = freight ? freight.amount / units : 0
@@ -974,7 +975,7 @@ export const ops = {
     input: { supplierId: string; amount: number; accountId: string | null; purchaseIds?: string[]; note?: string; fromCustomer?: { customerId: string | null; name: string; ref: string } },
   ) {
     staffOnly(ctx)
-    if (!input.accountId && !input.fromCustomer) fail('Elige de dónde salió la plata')
+    if (!input.accountId && !input.fromCustomer) fail('Elige de dónde salió el dinero')
     const { accounts } = await settings(ctx.store)
     if (input.accountId && !accounts.some(a => a.id === input.accountId)) fail('Cuenta no encontrada')
     const { payment, supplier } = await supplierPayment(ctx, input)
@@ -1004,8 +1005,8 @@ export const ops = {
       if (!input.approvedBy) fail('Falta la autorización de la dueña con su PIN')
     }
     if (input.kind === 'pago_tarjeta' && to?.type !== 'tarjeta') fail('Elige la tarjeta de crédito que se paga')
-    if (input.kind === 'retiro' && !from) fail('Elige de dónde sale la plata')
-    if (input.kind === 'aporte' && !to) fail('Elige a qué cuenta entra la plata')
+    if (input.kind === 'retiro' && !from) fail('Elige de dónde sale el dinero')
+    if (input.kind === 'aporte' && !to) fail('Elige a qué cuenta entra el dinero')
     if (input.kind === 'traslado' && (!from || !to)) fail('Elige la cuenta de origen y la de destino')
     const session = branch ? await openSessionOf(s, branch) : null
     const move = await moneyMove(ctx, { kind: input.kind, from: from?.id ?? null, to: to?.id ?? null, amount: input.amount, note: input.note?.trim() ?? '', branch, sessionId: session?.id })
@@ -1060,8 +1061,8 @@ export const ops = {
     const s = ctx.store
     if (!(input.amount > 0)) fail('El abono debe ser mayor a cero')
     const c = (await s.get<Customer>('customers', input.customerId)) ?? fail('Cliente no encontrado')
-    const { invoices, balance } = await customerInvoices(s, input.customerId)
-    if (input.amount > balance + 1) fail(`El abono es mayor que la deuda (${cop(Math.max(0, balance))})`)
+    const { invoices, debt } = await customerInvoices(s, input.customerId)
+    if (input.amount > debt + 1) fail(`El abono es mayor que la deuda (${cop(debt)})`)
     const allocations = allocate(invoices, Math.round(input.amount), input.refs)
     const id = uid()
     const number = `RC${await s.next('rc')}`

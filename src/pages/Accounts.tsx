@@ -186,7 +186,7 @@ export function MoveMoneyModal({ initial, from: fromDefault, onClose }: { initia
         )}
         {kind !== 'aporte' && (
           <Select
-            label={kind === 'pago_tarjeta' ? '¿De dónde sale la plata para pagar?' : '¿De dónde sale?'}
+            label={kind === 'pago_tarjeta' ? '¿De dónde sale el dinero para pagar?' : '¿De dónde sale?'}
             value={from}
             onChange={setFrom}
             options={accountOptions(a => a.type !== 'tarjeta')}

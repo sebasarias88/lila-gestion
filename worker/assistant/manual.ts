@@ -95,7 +95,7 @@ En **Vender**, botón **Abrir cajón**, escribe el motivo (ej. cambio de billete
     roles: ALL,
     body: `
 Pantalla **Caja y cierre**. Muestra el turno abierto de la sede: ventas por medio de pago, **Abonos de fiados** (con el nombre del cliente), **Gastos pagados con la caja**, veces que se abrió el cajón sin venta y **Recaudos de crédito recibidos**.
-- **Registrar recaudo de crédito**: cuando alguien viene a pagar en la tienda su cuota de Sistecrédito o Addi. Escribe la entidad, el nombre, la cédula y el valor. NO es una venta (así nunca queda la venta doble): es plata que se le entrega a la entidad. En la tarde se cruza con el reporte del sistema de crédito.
+- **Registrar recaudo de crédito**: cuando alguien viene a pagar en la tienda su cuota de Sistecrédito o Addi. Escribe la entidad, el nombre, la cédula y el valor. NO es una venta (así nunca queda la venta doble): es dinero que se le entrega a la entidad. En la tarde se cruza con el reporte del sistema de crédito.
 - **Cerrar caja**: cuenta los billetes por denominación y las monedas y toca **Cerrar con $...**. El cierre es ciego: no ves cuánto debería haber hasta confirmar. Después aparece si cuadró, sobró o faltó, y el resumen le llega a la dueña por Telegram.
 - **Cierres anteriores**: historial con las diferencias.`,
   },
@@ -104,7 +104,7 @@ Pantalla **Caja y cierre**. Muestra el turno abierto de la sede: ventas por medi
     roles: OWNER,
     body: `
 - En **Caja y cierre** la dueña ve la base de apertura y el **Efectivo esperado** del turno.
-- **Cruzar y marcar entregados**: después de revisar el reporte del sistema de crédito y entregar la plata, marca los recaudos como entregados.`,
+- **Cruzar y marcar entregados**: después de revisar el reporte del sistema de crédito y entregar el dinero, marca los recaudos como entregados.`,
   },
   {
     title: 'Clientes y fiados',
@@ -148,7 +148,7 @@ Pantalla **Traslados**.
     body: `
 Pantalla **Pedidos web**: llegan solos los pedidos de la página.
 1. Elige arriba desde qué sede se despacha: **Armenia** o **Quimbaya**.
-2. Si el pedido fue por transferencia y aún dice **Pago pendiente**, revisa que llegó la plata y toca **Confirmar que pagó**. Los pagados con Wompi ya llegan como **Pagado**.
+2. Si el pedido fue por transferencia y aún dice **Pago pendiente**, revisa que llegó el dinero y toca **Confirmar que pagó**. Los pagados con Wompi ya llegan como **Pagado**.
 3. **Facturar y preparar**: emite la factura (si el cliente la pidió) o el tiquete POS, y descuenta el inventario de la sede que despacha.
 4. Cuando sale el paquete: **Marcar despachado**.`,
   },
@@ -251,7 +251,7 @@ Todo se exporta a Excel. Depreciaciones, provisiones, retenciones y cierres los 
     roles: OWNER,
     body: `
 Pantalla **Configuración**, pestañas:
-- **Medios de pago**: con **Editar** cambias el recargo en lista Distribuidor, la comisión que cobra la entidad (y si lleva IVA), los días que tarda en pagar y a qué cuenta entra la plata.
+- **Medios de pago**: con **Editar** cambias el recargo en lista Distribuidor, la comisión que cobra la entidad (y si lleva IVA), los días que tarda en pagar y a qué cuenta entra el dinero.
 - **Cuentas**: Bancolombia, Nequi, Daviplata, cajas. **Crear cuenta** para agregar otra.
 - **Usuarios y PIN**: **Nuevo usuario**, rol, sede, descuento máximo sin PIN, cambiar PIN y bloquear a alguien que ya no trabaja.
 - **Sedes**: dirección, teléfono y base de caja.

@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
+import { QtyInput } from '@/components/QtyInput'
 import toast from 'react-hot-toast'
 import { FileCode2, FileUp, PackagePlus, Plus, Trash2, Truck, UserPlus } from 'lucide-react'
 import { api, mode } from '@/lib/backend'
@@ -270,7 +271,7 @@ function PurchaseForm({ draft, onClose }: { draft: Parsed; onClose: () => void }
         : lines.some(l => !l.matched)
           ? 'Asocia los productos nuevos o quítalos'
           : freight > 0 && freightTo === 'transportadora' && !freightAccount
-            ? 'Elige de dónde salió la plata del flete'
+            ? 'Elige de dónde salió el dinero del flete'
             : payType === 'contado' && !payAccount
               ? 'Elige de qué cuenta se pagó'
               : null
@@ -396,11 +397,10 @@ function PurchaseForm({ draft, onClose }: { draft: Parsed; onClose: () => void }
                     )}
                   </td>
                   <td className="px-2 py-2">
-                    <input
-                      type="number"
+                    <QtyInput
                       min={1}
                       value={l.qty}
-                      onChange={e => setLine(l.key, { qty: Math.max(1, Number(e.target.value)) })}
+                      onChange={n => setLine(l.key, { qty: n })}
                       className="h-9 w-full rounded-lg border border-line px-2 text-center tabular"
                     />
                   </td>
@@ -464,7 +464,7 @@ function PurchaseForm({ draft, onClose }: { draft: Parsed; onClose: () => void }
               {freightTo === 'transportadora' && (
                 <div className="grid gap-3 sm:grid-cols-2">
                   <Input label="Transportadora" value={carrier} onChange={e => setCarrier(e.target.value)} placeholder="Servientrega, Envía…" />
-                  <Select label="¿De dónde salió la plata?" value={freightAccount} onChange={setFreightAccount} options={accountOptions()} placeholder="Cuenta o caja" />
+                  <Select label="¿De dónde salió el dinero?" value={freightAccount} onChange={setFreightAccount} options={accountOptions()} placeholder="Cuenta o caja" />
                 </div>
               )}
             </div>
@@ -481,7 +481,7 @@ function PurchaseForm({ draft, onClose }: { draft: Parsed; onClose: () => void }
             ]}
           />
           {payType === 'contado' && (
-            <Select className="mt-3" label="¿De dónde salió la plata?" value={payAccount} onChange={setPayAccount} options={accountOptions()} placeholder="Cuenta, caja o tarjeta" />
+            <Select className="mt-3" label="¿De dónde salió el dinero?" value={payAccount} onChange={setPayAccount} options={accountOptions()} placeholder="Cuenta, caja o tarjeta" />
           )}
           <dl className="mt-4 space-y-1 text-sm">
             <Row k="Subtotal" v={money(subtotal)} />

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { QtyInput } from '@/components/QtyInput'
 import toast from 'react-hot-toast'
 import { ArrowRight, PackageCheck, Plus, ScanBarcode, Send, Trash2, Truck } from 'lucide-react'
 import { api, staticData } from '@/lib/backend'
@@ -160,12 +161,11 @@ function NewTransfer({ from, onClose }: { from: BranchId; onClose: () => void })
         {lines.map(l => (
           <div key={l.variantId} className="flex items-center gap-3 rounded-xl border border-line px-3 py-2">
             <div className="flex-1 text-sm font-bold">{l.name}</div>
-            <input
-              type="number"
+            <QtyInput
               min={1}
               max={l.max}
               value={l.qty}
-              onChange={e => setLines(ls => ls.map(x => (x.variantId === l.variantId ? { ...x, qty: Math.min(x.max, Math.max(1, Number(e.target.value) || 1)) } : x)))}
+              onChange={n => setLines(ls => ls.map(x => (x.variantId === l.variantId ? { ...x, qty: n } : x)))}
               className="w-20 rounded-lg border border-line px-2 py-1 text-center font-bold"
             />
             <span className="w-24 text-xs text-ink-soft">de {l.max} en sede</span>
