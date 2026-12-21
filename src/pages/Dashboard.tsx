@@ -1,11 +1,12 @@
 import { useMemo } from 'react'
 import { Link } from '@tanstack/react-router'
-import { AlertOctagon, CalendarClock, CalendarX2, Landmark, TrendingUp } from 'lucide-react'
+import { AlertOctagon, CalendarClock, CalendarX2, Landmark, ShieldAlert, TrendingUp } from 'lucide-react'
 import { useAudit, useExpenses, useProducts, usePurchases, useReceivables, useSales } from '@/lib/queries'
 import { daysFromNow, money } from '@/lib/format'
 import { variantLabel } from '@/lib/pricing'
 import type { Sale } from '@/lib/types'
 import { Badge, Card, PageHeader, Skeleton, Stat } from '@/components/ui'
+import { useTransfers } from '@/features/transfers/TransferChecks'
 
 /** Local calendar day (YYYY-MM-DD), so evening sales don't jump to tomorrow in UTC. */
 const dayKey = (iso: string) => new Date(iso).toLocaleDateString('en-CA')
@@ -77,6 +78,8 @@ export function DashboardPage() {
   const loading = sales.isLoading || purchases.isLoading || expenses.isLoading
   const upcoming = (receivables.data ?? []).filter(r => r.status === 'pendiente' && daysFromNow(r.dueDate) <= 10)
   const alerts = (audit.data ?? []).filter(a => a.severity !== 'info').slice(0, 5)
+  const transfers = useTransfers()
+  const toCheck = transfers.pending.reduce((a, i) => a + i.amount, 0)
 
   if (loading)
     return (
@@ -94,6 +97,15 @@ export function DashboardPage() {
   return (
     <>
       <PageHeader title="Hola, Diana 💜" subtitle="Así va el negocio en las dos sedes, últimos 14 días." />
+      {transfers.pending.length > 0 && (
+        <Link to="/bancos" className="mb-4 flex items-center gap-3 rounded-2xl border border-warn/30 bg-warn-soft p-3 text-sm hover:brightness-95">
+          <ShieldAlert className="size-5 shrink-0 text-warn" />
+          <span className="flex-1">
+            <b>{transfers.pending.length} transferencias por verificar</b> por <b className="tabular">{money(toCheck)}</b>. Revisa en el banco que sí entraron.
+          </span>
+          <span className="font-bold text-lila-700">Verificar →</span>
+        </Link>
+      )}
       <div className="stat-grid grid grid-cols-2 gap-2 sm:gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Vendido hoy" value={money(data.todayTotal)} hint={`${data.todayCount} ventas en las dos sedes`} />
         <Stat label="Ventas 14 días" value={money(data.revenue)} hint={`Armenia ${money(data.byBranch.armenia)} · Quimbaya ${money(data.byBranch.quimbaya)}`} />

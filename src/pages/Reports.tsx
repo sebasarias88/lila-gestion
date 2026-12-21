@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react'
 import { Download, FileSpreadsheet, Send, Trophy, UserX } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { staticData } from '@/lib/backend'
-import { useCustomers, useExpenses, usePurchases, useSales } from '@/lib/queries'
+import { useCreditMovements, useCustomers, useExpenses, usePurchases, useSales } from '@/lib/queries'
+import { AGING_BUCKETS, agingReport } from '@/lib/customerAccounts'
 import { branchName, dateOnly, docTypeName, money, taxOf } from '@/lib/format'
 import { downloadCsv } from '@/lib/csv'
 import { Badge, Button, Card, PageHeader, Segmented, Skeleton, Stat, Table } from '@/components/ui'
@@ -235,8 +236,91 @@ export function ReportsPage() {
           </ul>
         </Card>
       </div>
+      <AgingReport />
       <FreightReport from={from} />
     </>
+  )
+}
+
+/**
+ * "Cartera por edades" for the accountant: what every customer owes today, split by how old each
+ * invoice is, with the oldest one and the last payment. Downloads to Excel.
+ */
+function AgingReport() {
+  const movements = useCreditMovements()
+  const customers = useCustomers()
+  const rows = useMemo(() => agingReport(movements.data ?? [], customers.data ?? []), [movements.data, customers.data])
+  const totals = [0, 1, 2, 3].map(i => rows.reduce((a, r) => a + r.buckets[i], 0))
+  const total = rows.reduce((a, r) => a + r.debt, 0)
+  const inFavor = rows.reduce((a, r) => a + r.inFavor, 0)
+  const name = (r: (typeof rows)[number]) => r.customer?.name ?? 'Cliente eliminado'
+  const exportExcel = () =>
+    downloadCsv(
+      `cartera-por-edades-${new Date().toISOString().slice(0, 10)}.csv`,
+      ['Cliente', 'Documento', 'Teléfono', 'Facturas pendientes', ...AGING_BUCKETS, 'Total que debe', 'Saldo a favor', 'Saldo neto', 'Factura más antigua (días)', 'Último abono'],
+      rows.map(r => [
+        name(r),
+        r.customer ? `${r.customer.docType} ${r.customer.docNumber}` : '',
+        r.customer?.phone ?? '',
+        r.openInvoices,
+        ...r.buckets.map(Math.round),
+        Math.round(r.debt),
+        Math.round(r.inFavor),
+        Math.round(r.balance),
+        r.oldestDays,
+        r.lastPayment ? dateOnly(r.lastPayment.at) : '',
+      ]),
+    )
+  return (
+    <Card className="mt-6">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line p-4">
+        <div>
+          <div className="font-extrabold">Cartera de clientes por edades</div>
+          <div className="text-sm text-ink-soft">Lo que debe cada cliente hoy, según cuántos días tiene cada factura.</div>
+        </div>
+        <Button size="sm" variant="secondary" icon={<Download className="size-4" />} disabled={!rows.length} onClick={exportExcel}>
+          Descargar Excel
+        </Button>
+      </div>
+      {movements.isLoading || customers.isLoading ? (
+        <div className="p-4">
+          <Skeleton className="h-32" />
+        </div>
+      ) : !rows.length ? (
+        <p className="p-4 text-sm text-ink-soft">Ningún cliente debe nada.</p>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-2 p-4 sm:grid-cols-5">
+            {AGING_BUCKETS.map((b, i) => (
+              <Stat key={b} label={b} value={money(totals[i])} tone={i >= 2 && totals[i] ? 'bad' : undefined} />
+            ))}
+            <Stat label="Total por cobrar" value={money(total)} tone={total ? 'warn' : 'ok'} hint={inFavor ? `Saldos a favor de clientes: ${money(inFavor)}` : undefined} />
+          </div>
+          <Table head={['Cliente', 'Facturas', ...AGING_BUCKETS, 'Total', 'Más antigua', 'Último abono']}>
+            {rows.map(r => (
+              <tr key={r.customerId}>
+                <td className="px-4 py-2">
+                  <div className="font-bold">{name(r)}</div>
+                  <div className="text-xs text-ink-soft">{r.customer ? `${r.customer.docType} ${r.customer.docNumber}` : ''}</div>
+                </td>
+                <td className="px-4 py-2 text-right tabular">{r.openInvoices}</td>
+                {r.buckets.map((v, i) => (
+                  <td key={i} className={`px-4 py-2 text-right tabular ${v && i >= 2 ? 'font-bold text-bad' : ''}`}>
+                    {v ? money(v) : '—'}
+                  </td>
+                ))}
+                <td className="px-4 py-2 text-right font-extrabold tabular">
+                  {r.debt ? money(r.debt) : '—'}
+                  {r.inFavor > 0 && <div className="text-xs font-semibold text-ok">{money(r.inFavor)} a favor</div>}
+                </td>
+                <td className="px-4 py-2 text-right tabular">{r.openInvoices ? `${r.oldestDays} días` : '—'}</td>
+                <td className="cell-short px-4 py-2 text-ink-soft">{r.lastPayment ? `${dateOnly(r.lastPayment.at)} · ${money(r.lastPayment.amount)}` : 'Nunca'}</td>
+              </tr>
+            ))}
+          </Table>
+        </>
+      )}
+    </Card>
   )
 }
 

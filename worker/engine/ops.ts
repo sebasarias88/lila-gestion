@@ -1,4 +1,5 @@
 import type {
+  TransferCheck,
   Account,
   BankLine,
   Branch,
@@ -36,6 +37,7 @@ import type {
   WebOrder,
 } from '../../src/lib/types'
 import { cashAccountOf, cashSummaryOf } from '../../src/lib/ledger'
+import { needsCheck } from '../../src/lib/transfers'
 import { sendCreditNoteToDian, sendPayrollToDian, sendToDian } from '../dian/provider'
 import { defaultAccounts, defaultPaymentMethods } from './defaults'
 import type { Env } from '../env'
@@ -508,6 +510,53 @@ export const ops = {
     await s.commit()
     return { products: products.length, newVariants: created }
   },
+  /**
+   * Opening stock (from Alegra's "Valor de inventario" per warehouse). It SETS the quantity of each
+   * product in each branch (loading the same file twice gives the same result) and writes the
+   * difference in the kardex as "inicial". With a cost, the average cost from Alegra replaces the one
+   * of the catalog.
+   */
+  async loadStock(ctx: Ctx, lines: { variantId: string; branch: BranchId; qty: number; cost?: number }[]) {
+    ownerOnly(ctx)
+    if (!Array.isArray(lines) || lines.length > 300) fail('Envía máximo 300 líneas por vez')
+    const s = ctx.store
+    const ids = [...new Set(lines.map(l => l.variantId))]
+    const current = new Map<string, number>()
+    for (let i = 0; i < ids.length; i += 90) {
+      const part = ids.slice(i, i + 90)
+      const rows = await s.db
+        .prepare(`SELECT variant_id, branch, qty FROM stock WHERE variant_id IN (${part.map(() => '?').join(',')})`)
+        .bind(...part)
+        .all<{ variant_id: string; branch: BranchId; qty: number }>()
+      for (const r of rows.results) current.set(`${r.variant_id}|${r.branch}`, r.qty)
+    }
+    const touched = new Map<string, Product>()
+    let moved = 0
+    for (const l of lines) {
+      const found = await s.findVariant(l.variantId)
+      if (!found || found.product.isService) continue
+      const qty = Math.max(0, Math.round(l.qty))
+      if (!current.has(`${l.variantId}|armenia`) && !current.has(`${l.variantId}|quimbaya`)) {
+        s.initStock(l.variantId, {})
+        current.set(`${l.variantId}|armenia`, 0)
+        current.set(`${l.variantId}|quimbaya`, 0)
+      }
+      const before = current.get(`${l.variantId}|${l.branch}`) ?? 0
+      if (qty !== before) {
+        s.moveStock(l.variantId, l.branch, qty - before, 'inicial', 'Inventario inicial (Alegra)', ctx.user.id)
+        current.set(`${l.variantId}|${l.branch}`, qty)
+        moved++
+      }
+      if (l.cost && l.cost > 0 && Math.round(l.cost) !== found.variant.cost) {
+        found.variant.cost = Math.round(l.cost)
+        touched.set(found.product.id, found.product)
+      }
+    }
+    touched.forEach(p => s.put('products', p))
+    s.log(ctx.user.id, null, 'Inventario inicial cargado', `${lines.length} líneas, ${moved} cantidades cambiadas, ${touched.size} costos actualizados`)
+    await s.commit()
+    return { moved, costs: touched.size }
+  },
   kardex: (ctx: Ctx, variantId: string) => ctx.store.all<KardexEntry>('kardex', { ref: variantId }),
 
   // ── Sales ──────────────────────────────────────────────────
@@ -591,7 +640,8 @@ export const ops = {
     if (Math.abs(refundTotal - amount) > 1) fail(`La devolución del dinero (${cop(refundTotal)}) no suma el valor de la nota crédito (${cop(amount)})`)
     const customerId = input.customerId ?? sale.customerId
     const returnedBefore = sale.creditNotes.reduce((a, c) => a + c.amount, 0)
-    const number = `NC${await s.next('nc')}`
+    // Electronic sale (invoice or POS) → credit note "NC" to the DIAN; internal sale → internal return "DEV".
+    const number = sale.docType === 'interna' ? `DEV${await s.next('dev')}` : `NC${await s.next('nc')}`
     const cn: CreditNote = {
       id: uid(),
       number,
@@ -957,12 +1007,14 @@ export const ops = {
     if (input.amount > balance + 1) fail(`El abono es mayor que la deuda (${cop(Math.max(0, balance))})`)
     const allocations = allocate(invoices, Math.round(input.amount), input.refs)
     const id = uid()
+    const number = `RC${await s.next('rc')}`
     s.put('credit_movements', {
       id,
       customerId: input.customerId,
       type: 'abono',
       amount: Math.round(input.amount),
       ref: allocations.length === 1 ? allocations[0].ref : 'Abono',
+      number,
       methodId: input.methodId,
       accountId: input.accountId,
       supplierId: input.supplierId,
@@ -981,9 +1033,9 @@ export const ops = {
         note: `Abono de ${c.name} consignado directo al proveedor`,
       })
     }
-    s.log(ctx.user.id, input.branch, 'Abono a fiado', `${c.name}: ${cop(input.amount)} → ${allocations.map(a => `${a.ref} ${cop(a.amount)}`).join(', ')}`)
+    s.log(ctx.user.id, input.branch, 'Abono a fiado', `${number} · ${c.name}: ${cop(input.amount)} → ${allocations.map(a => `${a.ref} ${cop(a.amount)}`).join(', ')}`)
     await s.commit()
-    return allocations
+    return { id, number, allocations }
   },
 
   // ── Entity receivables (Addi, Sistecrédito) ────────────────
@@ -1381,7 +1433,51 @@ export const ops = {
     const s = ctx.store
     const l = (await s.get<BankLine>('bank_lines', id)) ?? fail('Movimiento no encontrado')
     s.put('bank_lines', { ...l, matchedWith: ref })
+    // A transfer found in the bank statement is verified on its sale.
+    const sale = (await s.all<Sale>('sales', { ref: ref.trim().toUpperCase(), limit: 1 }))[0]
+    if (sale) {
+      const { paymentMethods } = await settings(s)
+      let touched = false
+      sale.payments.forEach(p => {
+        if (!p.check && needsCheck(paymentMethods.find(m => m.id === p.methodId))) {
+          p.check = { status: 'verificada', by: ctx.user.id, at: now(), note: `Conciliada con el extracto: ${l.description}` }
+          touched = true
+        }
+      })
+      if (touched) s.put('sales', sale)
+    }
     s.log(ctx.user.id, null, 'Movimiento bancario conciliado', `${l.description} ↔ ${ref}`)
+    await s.commit()
+  },
+  /**
+   * The owner or the accountant looked at the bank: the transfer came in ("verificada") or it did not
+   * ("no_recibida", raised as a critical alert so it is followed up with the customer and the seller).
+   */
+  async verifyTransfer(ctx: Ctx, input: { kind: 'venta' | 'abono'; id: string; index: number; status: TransferCheck['status']; note?: string }) {
+    staffOnly(ctx)
+    const s = ctx.store
+    const check: TransferCheck = { status: input.status, by: ctx.user.id, at: now(), note: input.note?.trim() || undefined }
+    if (input.status === 'no_recibida' && !check.note) fail('Escribe qué pasó (por ejemplo: no aparece en Nequi)')
+    let label = ''
+    let amount = 0
+    let branch: BranchId | null = null
+    if (input.kind === 'venta') {
+      const sale = (await s.get<Sale>('sales', input.id)) ?? fail('Venta no encontrada')
+      const p = sale.payments[input.index] ?? fail('Pago no encontrado')
+      p.check = check
+      s.put('sales', sale)
+      label = sale.number
+      amount = p.amount + p.surcharge
+      branch = sale.branch
+    } else {
+      const m = (await s.get<CreditMovement>('credit_movements', input.id)) ?? fail('Abono no encontrado')
+      s.put('credit_movements', { ...m, check })
+      label = m.number ?? 'Abono'
+      amount = m.amount
+      branch = m.branch
+    }
+    if (input.status === 'verificada') s.log(ctx.user.id, branch, 'Transferencia verificada', `${label} · ${cop(amount)}`)
+    else s.log(ctx.user.id, branch, 'Transferencia NO recibida', `${label} · ${cop(amount)} · ${check.note}`, 'critical')
     await s.commit()
   },
   /** Bank statement lines pasted or uploaded by the owner (CSV from the bank). */

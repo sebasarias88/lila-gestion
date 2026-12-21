@@ -4,7 +4,9 @@
  * Supabase calls; the screens and TanStack Query hooks stay the same.
  */
 import * as seed from './seed'
+import { needsCheck } from '@/lib/transfers'
 import type {
+  TransferCheck,
   Account,
   BankLine,
   Branch,
@@ -76,7 +78,7 @@ type DB = {
   supplierPayments: SupplierPayment[]
   moneyMoves: MoneyMove[]
   settlements: Settlement[]
-  seq: { pos: number; fe: number; nc: number; quote: number; transfer: number; count: number; int: number; ce: number; move: number; settlement: number }
+  seq: { pos: number; fe: number; nc: number; quote: number; transfer: number; count: number; int: number; ce: number; move: number; settlement: number; dev: number; rc: number }
 }
 
 const KEY = 'lila-gestion-demo-v2'
@@ -114,7 +116,20 @@ const fresh = (): DB =>
     supplierPayments: seed.supplierPayments,
     moneyMoves: [],
     settlements: [],
-    seq: { pos: 6400, fe: 1010, nc: 41, quote: 41, transfer: 118, count: 7, int: seed.sales.filter(s => s.docType === 'interna').length, ce: seed.supplierPayments.length, move: 0, settlement: 0 },
+    seq: {
+      pos: 6400,
+      fe: 1010,
+      nc: 41,
+      quote: 41,
+      transfer: 118,
+      count: 7,
+      int: seed.sales.filter(s => s.docType === 'interna').length,
+      ce: seed.supplierPayments.length,
+      move: 0,
+      settlement: 0,
+      dev: 0,
+      rc: 0,
+    },
   })
 
 function load(): DB {
@@ -234,6 +249,23 @@ export const api = {
     } else db.products.push(product)
     log(userId, null, i >= 0 ? 'Producto modificado' : 'Producto creado', product.name)
     save()
+  },
+  async loadStock(lines: { variantId: string; branch: BranchId; qty: number; cost?: number }[]) {
+    await wait(300)
+    let moved = 0
+    for (const l of lines) {
+      const found = findVariant(l.variantId)
+      if (!found) continue
+      const qty = Math.max(0, Math.round(l.qty))
+      const delta = qty - found.variant.stock[l.branch]
+      if (delta) {
+        moveStock(l.variantId, l.branch, delta, 'inicial', 'Inventario inicial (Alegra)', 'u-diana')
+        moved++
+      }
+      if (l.cost) found.variant.cost = Math.round(l.cost)
+    }
+    save()
+    return { moved, costs: 0 }
   },
   async importCatalog(products: Product[]) {
     await wait(300)
@@ -401,7 +433,7 @@ export const api = {
     const branch = input.branch ?? sale.branch
     const refund = input.refund?.length ? input.refund : [{ method: 'efectivo' as RefundMethod, amount }]
     const returnedBefore = sale.creditNotes.reduce((a, c) => a + c.amount, 0)
-    const number = `NC${++db.seq.nc}`
+    const number = sale.docType === 'interna' ? `DEV${++db.seq.dev}` : `NC${++db.seq.nc}`
     for (const r of refund) {
       if (r.method === 'efectivo' || r.method === 'cuenta')
         db.moneyMoves.push({
@@ -729,12 +761,15 @@ export const api = {
       if (take > 0) allocations.push({ ref: inv.ref, amount: take })
       left -= take
     }
+    const id = uid()
+    const number = `RC${++db.seq.rc}`
     db.creditMovements.push({
-      id: uid(),
+      id,
       customerId: input.customerId,
       type: 'abono',
       amount: input.amount,
       ref: allocations.length === 1 ? allocations[0].ref : 'Abono',
+      number,
       methodId: input.methodId,
       accountId: input.accountId,
       supplierId: input.supplierId,
@@ -744,9 +779,9 @@ export const api = {
       at: now(),
     })
     const c = db.customers.find(x => x.id === input.customerId)
-    log(input.userId, input.branch, 'Abono a fiado', `${c?.name}: ${input.amount.toLocaleString('es-CO')}`)
+    log(input.userId, input.branch, 'Abono a fiado', `${number} · ${c?.name}: ${input.amount.toLocaleString('es-CO')}`)
     save()
-    return allocations
+    return { id, number, allocations }
   },
 
   // ── Entity receivables (Addi, Sistecrédito) ────────────────
@@ -1146,7 +1181,40 @@ export const api = {
     await wait(300)
     const l = db.bankLines.find(x => x.id === id)
     if (l) l.matchedWith = ref
+    const sale = db.sales.find(x => x.number === ref.trim().toUpperCase())
+    sale?.payments.forEach(p => {
+      if (!p.check && needsCheck(db.paymentMethods.find(m => m.id === p.methodId)))
+        p.check = { status: 'verificada', by: userId, at: now(), note: `Conciliada con el extracto: ${l?.description ?? ''}` }
+    })
     log(userId, null, 'Movimiento bancario conciliado', `${l?.description} ↔ ${ref}`)
+    save()
+  },
+
+  async verifyTransfer(input: { kind: 'venta' | 'abono'; id: string; index: number; status: TransferCheck['status']; note?: string }, userId: string) {
+    await wait(300)
+    if (input.status === 'no_recibida' && !input.note?.trim()) throw new Error('Escribe qué pasó (por ejemplo: no aparece en Nequi)')
+    const check: TransferCheck = { status: input.status, by: userId, at: now(), note: input.note?.trim() || undefined }
+    let label = ''
+    let amount = 0
+    let branch: BranchId | null = null
+    if (input.kind === 'venta') {
+      const sale = db.sales.find(x => x.id === input.id)
+      const p = sale?.payments[input.index]
+      if (!sale || !p) throw new Error('Pago no encontrado')
+      p.check = check
+      label = sale.number
+      amount = p.amount + p.surcharge
+      branch = sale.branch
+    } else {
+      const m = db.creditMovements.find(x => x.id === input.id)
+      if (!m) throw new Error('Abono no encontrado')
+      m.check = check
+      label = m.number ?? 'Abono'
+      amount = m.amount
+      branch = m.branch
+    }
+    if (input.status === 'verificada') log(userId, branch, 'Transferencia verificada', `${label} · ${amount.toLocaleString('es-CO')}`)
+    else log(userId, branch, 'Transferencia NO recibida', `${label} · ${amount.toLocaleString('es-CO')} · ${check.note}`, 'critical')
     save()
   },
 

@@ -79,6 +79,8 @@ export type PaymentMethod = {
   payoutDays: number
   accountId: string | null
   opensDrawer: boolean
+  /** Payments by this method stay "por verificar" until someone confirms in the bank that they came in. */
+  verify?: boolean
 }
 
 /**
@@ -108,7 +110,11 @@ export type Payment = {
   surcharge: number
   /** "Consignación a proveedor": the customer paid a supplier directly; it lowers what Lila owes that supplier. */
   supplierId?: string
+  /** Transfer confirmed (or not) against the bank by the owner or the accountant. */
+  check?: TransferCheck
 }
+
+export type TransferCheck = { status: 'verificada' | 'no_recibida'; by: string; at: string; note?: string }
 
 export type DianStatus = 'pendiente' | 'enviando' | 'aceptada' | 'rechazada' | 'no_aplica'
 
@@ -227,6 +233,8 @@ export type CreditMovement = {
   type: 'cargo' | 'abono'
   amount: number
   ref: string
+  /** Receipt number of a payment ("RC123"), printed on the customer's slip. */
+  number?: string
   methodId?: string
   /** Account the payment went into (when it was not cash at the counter). */
   accountId?: string
@@ -234,6 +242,8 @@ export type CreditMovement = {
   supplierId?: string
   /** Which invoices this payment covered, oldest first. */
   allocations?: { ref: string; amount: number }[]
+  /** Transfer confirmed (or not) against the bank. */
+  check?: TransferCheck
   branch: BranchId
   userId: string
   at: string

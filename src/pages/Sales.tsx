@@ -53,7 +53,7 @@ export function SalesPage() {
               />
             )}
             <Button icon={<FileSearch className="size-4" />} onClick={() => setFinding(true)}>
-              Devolución con factura
+              Hacer devolución
             </Button>
           </>
         }
@@ -124,7 +124,7 @@ export function SalesPage() {
             {view.creditNotes.map(c => (
               <div key={c.id} className="rounded-2xl border border-bad/30 bg-bad-soft p-3 text-sm">
                 <div className="font-bold text-bad">
-                  Nota crédito {c.number} · {money(c.amount)}
+                  {c.dianStatus === 'no_aplica' ? 'Devolución interna' : 'Nota crédito electrónica'} {c.number} · {money(c.amount)}
                 </div>
                 <div className="text-ink-soft">
                   {dateTime(c.createdAt)} · {c.reason} · autorizó {staticData.users.find(u => u.id === c.approvedBy)?.name}
@@ -134,7 +134,7 @@ export function SalesPage() {
                   {c.dianStatus === 'aceptada' ? (
                     <Badge tone="ok">Aceptada por la DIAN</Badge>
                   ) : c.dianStatus === 'no_aplica' ? (
-                    <Badge>No se envía</Badge>
+                    <Badge>Interna · no va a la DIAN</Badge>
                   ) : c.dianStatus ? (
                     <>
                       <Badge tone="warn">{c.dianStatus === 'rechazada' ? 'Rechazada' : 'Pendiente de envío'}</Badge>
@@ -196,7 +196,7 @@ function FindInvoice({ onClose, onFound }: { onClose: () => void; onFound: (s: S
     <Modal
       open
       onClose={onClose}
-      title="Devolución con factura"
+      title="Hacer una devolución"
       size="sm"
       footer={
         <Button loading={busy} disabled={!code.trim()} onClick={() => find(code)}>
@@ -204,7 +204,10 @@ function FindInvoice({ onClose, onFound }: { onClose: () => void; onFound: (s: S
         </Button>
       }
     >
-      <p className="mb-3 text-sm text-ink-soft">Escribe el número de la factura o tiquete (ej. LG1234) o escanea el código QR que trae impreso.</p>
+      <p className="mb-3 text-sm text-ink-soft">
+        Escribe el número de la factura, tiquete o comprobante interno (ej. LG1234) o escanea el código QR que trae impreso. El sistema sabe si la venta fue electrónica (hace nota crédito ante la
+        DIAN) o interna (devolución interna).
+      </p>
       <div className="flex items-end gap-2">
         <Input className="flex-1" label="Número de la factura" value={code} onChange={e => setCode(e.target.value.toUpperCase())} onKeyDown={e => e.key === 'Enter' && find(code)} autoFocus />
         <ScanButton
@@ -233,6 +236,8 @@ function ReturnFlow({ sale, onClose }: { sale: Sale; onClose: () => void }) {
   const customers = useCustomers()
   const action = useAction(api.returnSale, [...moneyKeys, qk.products, qk.customers])
   const amount = sale.lines.reduce((a, l) => a + l.unitPrice * (qty[l.variantId] ?? 0), 0)
+  // Electronic invoice or POS → credit note to the DIAN; internal sale → internal return only.
+  const electronic = sale.docType !== 'interna'
   const kinds = sale.payments.map(p => (p.methodId === 'efectivo' ? 'efectivo' : staticData.paymentMethods.find(m => m.id === p.methodId)?.kind))
   const options: { value: RefundMethod; label: string }[] = [
     { value: 'efectivo', label: 'Efectivo de la caja' },
@@ -268,7 +273,9 @@ function ReturnFlow({ sale, onClose }: { sale: Sale; onClose: () => void }) {
         refund: [{ method, amount, accountId: method === 'cuenta' ? (accountId ?? undefined) : undefined }],
         customerId,
       })
-      toast.success(`Nota crédito ${nc} generada. ${method === 'saldo' ? 'El cliente queda con saldo a favor para el cambio.' : 'Inventario y dinero actualizados.'}`)
+      toast.success(
+        `${electronic ? 'Nota crédito' : 'Devolución interna'} ${nc} generada. ${method === 'saldo' ? 'El cliente queda con saldo a favor para el cambio.' : 'Inventario y dinero actualizados.'}`,
+      )
       onClose()
     } catch (e) {
       toast.error((e as Error).message)
@@ -289,15 +296,24 @@ function ReturnFlow({ sale, onClose }: { sale: Sale; onClose: () => void }) {
             </Button>
             {missing && <span className="mr-auto self-center text-sm text-ink-soft">{missing}</span>}
             <Button variant="danger" disabled={!!missing} loading={action.isPending} onClick={() => (isOwner ? run(user!.id) : setPin(true))}>
-              Generar nota crédito por {money(amount)}
+              {electronic ? 'Generar nota crédito' : 'Hacer devolución interna'} por {money(amount)}
             </Button>
           </>
         }
       >
-        <p className="mb-4 text-sm text-ink-soft">
-          Una factura electrónica no se puede borrar: se emite una nota crédito a la DIAN. El sistema la hace por ti, devuelve los productos al inventario y reversa la caja. Elige cuánto se devuelve
-          de cada producto (todo = anulación total).
-        </p>
+        {electronic ? (
+          <div className="mb-4 rounded-xl border border-lila-200 bg-lila-50 p-3 text-sm">
+            <div className="font-bold text-lila-700">
+              Esta venta tiene {sale.docType === 'pos' ? 'documento POS electrónico' : 'factura electrónica'}: se hará nota crédito electrónica ante la DIAN.
+            </div>
+            <div className="mt-0.5 text-ink-soft">Los productos vuelven al inventario y el dinero se reversa. Elige cuánto se devuelve de cada producto (todo = anulación total).</div>
+          </div>
+        ) : (
+          <div className="mb-4 rounded-xl border border-line bg-muted p-3 text-sm">
+            <div className="font-bold">Venta interna: se hará una devolución interna. No se envía nada a la DIAN.</div>
+            <div className="mt-0.5 text-ink-soft">Los productos vuelven al inventario y el dinero se reversa. Elige cuánto se devuelve de cada producto (todo = devolución total).</div>
+          </div>
+        )}
         <div className="space-y-2">
           {sale.lines.map(l => {
             const max = l.qty - alreadyReturned(l.variantId)
@@ -348,14 +364,14 @@ function ReturnFlow({ sale, onClose }: { sale: Sale; onClose: () => void }) {
           {method === 'fiado' && <p className="mt-2 text-xs text-ink-soft">Baja lo que el cliente debe de esta factura.</p>}
           {method === 'entidad' && <p className="mt-2 text-xs text-ink-soft">Addi o Sistecrédito reversan el crédito del cliente: lo que te deben de esta venta baja en el cruce.</p>}
         </div>
-        {sale.docType !== 'interna' && (
+        {electronic && (
           <p className="mt-4 rounded-xl bg-lila-50 p-3 text-xs text-ink-soft">La nota crédito electrónica se envía a la DIAN referenciando {sale.cufe ? 'el CUFE de esta factura' : 'esta factura'}.</p>
         )}
       </Modal>
       <PinDialog
         open={pin}
         onClose={() => setPin(false)}
-        action={`Nota crédito de ${money(amount)} sobre ${sale.number}`}
+        action={`${electronic ? 'Nota crédito' : 'Devolución interna'} de ${money(amount)} sobre ${sale.number}`}
         onApproved={ownerId => {
           setPin(false)
           run(ownerId)

@@ -76,7 +76,7 @@ const nav: NavGroup[] = [
     items: [
       { to: '/cuentas', label: 'Cuentas y dinero', icon: <Coins className="size-5" />, roles: ['owner', 'accountant'] },
       { to: '/por-cobrar', label: 'Addi y Sistecrédito', icon: <CalendarClock className="size-5" />, roles: ['owner', 'accountant'] },
-      { to: '/bancos', label: 'Bancos', icon: <Landmark className="size-5" />, roles: ['owner', 'accountant'] },
+      { to: '/bancos', label: 'Bancos y transferencias', icon: <Landmark className="size-5" />, roles: ['owner', 'accountant'] },
       { to: '/gastos', label: 'Gastos', icon: <Wallet className="size-5" /> },
       { to: '/nomina', label: 'Nómina electrónica', icon: <UsersRound className="size-5" />, roles: ['owner', 'accountant'] },
       { to: '/reportes', label: 'Reportes', icon: <FileSpreadsheet className="size-5" />, roles: ['owner', 'accountant'] },

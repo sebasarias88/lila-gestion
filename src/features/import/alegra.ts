@@ -65,7 +65,9 @@ export async function convertAlegraItems(rows: Row[]): Promise<AlegraImport> {
     const tax = text(first['Impuesto'])
     const taxRate = tax === '' ? 19 : num(tax)
     if (tax === '') noTax.push(baseName)
-    const isService = text(first['Ítem inventariable']) === 'No'
+    // Alegra marks the parent row of products with variants as "not inventoried": look at the variants.
+    const stockRows = g.variants.length ? g.variants.map(v => v.row) : [g.parent!]
+    const isService = stockRows.every(r => text(r['Ítem inventariable']) === 'No')
     if (isService) services++
     const id = await idOf('p', key)
     const brand = text(first['Categoría'])
@@ -96,4 +98,35 @@ export async function convertAlegraItems(rows: Row[]): Promise<AlegraImport> {
   }
   products.sort((a, b) => a.name.localeCompare(b.name, 'es'))
   return { products, noTax, noBarcode, inactive: rows.length - active.length, services }
+}
+
+/**
+ * "Valor de inventario" report of Alegra, filtered by one warehouse ("bodega").
+ * Each row is one item with the quantity in that warehouse and its average cost.
+ * The item is matched to the imported catalog by the same stable id (name based),
+ * or by its barcode when the name changed.
+ */
+export type StockRow = { name: string; reference: string; qty: number; cost: number; active: boolean }
+export type StockFile = { warehouse: string; rows: StockRow[] }
+
+export function readStockRows(rows: unknown[][]): StockFile {
+  const objects = rowsToObjects(rows)
+  const head = (rows[0] ?? []).map(h => text(h))
+  const qtyKey = head.find(h => /^Cantidad en /i.test(h) && !/m[ií]nima|m[aá]xima/i.test(h))
+  if (!qtyKey || !head.includes('Ítem')) throw new Error('Ese archivo no es el reporte "Valor de inventario" de Alegra filtrado por bodega.')
+  return {
+    warehouse: qtyKey.replace(/^Cantidad en /i, '').trim(),
+    rows: objects
+      .map(r => ({ name: text(r['Ítem']), reference: text(r['Referencia']).replace(/\s/g, ''), qty: num(r[qtyKey]), cost: num(r['Costo promedio']), active: text(r['Estado']) === 'Activo' }))
+      .filter(r => r.name),
+  }
+}
+
+/** Ids the catalog import gives to an item named like this one (with or without variant). */
+export async function variantIdsOf(name: string) {
+  const ids: string[] = []
+  const i = name.indexOf(' / ')
+  if (i > 0) ids.push(await idOf('v', `${name.slice(0, i).trim().toUpperCase()}|${name.slice(i + 3).trim()}`))
+  ids.push(await idOf('v', `${name.toUpperCase()}|Única`))
+  return ids
 }

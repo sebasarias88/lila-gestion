@@ -7,6 +7,7 @@ import { staticData } from '@/lib/backend'
 import { trialBalance, type Account, type JournalEntry } from '@/lib/accounting'
 import { balances, ledgerKindName, type LedgerLine } from '@/lib/ledger'
 import { taxOf } from '@/lib/format'
+import { AGING_BUCKETS, agingReport, movementLabel } from '@/lib/customerAccounts'
 import type {
   CashSession,
   CreditMovement,
@@ -142,10 +143,11 @@ export async function buildPackage(p: PackageData) {
   ]
 
   const notesSheet: SheetData = [
-    head('Fecha', 'Nota crédito', 'Factura', 'CUFE factura', 'CUDE nota', 'Cliente', 'Motivo', 'Valor', 'Devolución del dinero', 'Estado DIAN', 'Autorizó'),
+    head('Fecha', 'Número', 'Tipo', 'Factura', 'CUFE factura', 'CUDE nota', 'Cliente', 'Motivo', 'Valor', 'Devolución del dinero', 'Estado DIAN', 'Autorizó'),
     ...notes.map(({ s, c }) => [
       when(c.createdAt),
       c.number,
+      c.dianStatus === 'no_aplica' ? 'Devolución interna (no va a la DIAN)' : 'Nota crédito electrónica',
       s.number,
       s.cufe ?? '',
       c.cude ?? '',
@@ -310,8 +312,8 @@ export async function buildPackage(p: PackageData) {
       .map(m => [
         when(m.at),
         customer(m.customerId)?.name ?? '',
-        m.type === 'cargo' ? 'Venta a crédito' : m.methodId === 'nota_credito' ? 'Nota crédito' : 'Abono',
-        m.ref,
+        movementLabel(m),
+        m.number ?? m.ref,
         cell(num(m.amount)),
         m.methodId ? method(m.methodId) : '',
         (m.allocations ?? []).map(a => `${a.ref} ${num(a.amount)}`).join(', '),
@@ -384,6 +386,41 @@ export async function buildPackage(p: PackageData) {
     ),
   ]
 
+  // "Cartera por edades" at the end of the period: what each customer owes and how old it is.
+  const aging = agingReport(
+    p.credit.filter(x => x.at < p.to),
+    p.customers,
+    new Date(new Date(p.to).getTime() - 1),
+  )
+  const agingSheet: SheetData = [
+    head('Cliente', 'Documento', 'Teléfono', 'Facturas pendientes', ...AGING_BUCKETS, 'Total que debe', 'Saldo a favor', 'Saldo neto', 'Factura más antigua (días)', 'Último abono'),
+    ...aging.map(r => [
+      r.customer?.name ?? r.customerId,
+      r.customer ? `${r.customer.docType} ${r.customer.docNumber}` : '',
+      r.customer?.phone ?? '',
+      r.openInvoices,
+      ...r.buckets.map(v => cell(num(v))),
+      cell(num(r.debt)),
+      cell(num(r.inFavor)),
+      cell(num(r.balance)),
+      r.oldestDays,
+      when(r.lastPayment?.at),
+    ]),
+    [],
+    [
+      { value: 'Total', fontWeight: 'bold' as const },
+      null,
+      null,
+      aging.reduce((a, r) => a + r.openInvoices, 0),
+      ...[0, 1, 2, 3].map(i => cell(num(aging.reduce((a, r) => a + r.buckets[i], 0)))),
+      cell(num(aging.reduce((a, r) => a + r.debt, 0))),
+      cell(num(aging.reduce((a, r) => a + r.inFavor, 0))),
+      cell(num(aging.reduce((a, r) => a + r.balance, 0))),
+      null,
+      null,
+    ],
+  ]
+
   const trial = trialBalance(
     p.journal.filter(e => e.date < p.to),
     p.puc,
@@ -398,7 +435,7 @@ export async function buildPackage(p: PackageData) {
     [
       sheet('Resumen', summary, [44, 22]),
       sheet('Ventas', salesSheet, [16, 12, 18, 30, 28, 18, 10, 14, 14, 12, 12, 14, 14, 36, 12, 16]),
-      sheet('Notas crédito', notesSheet, [16, 12, 12, 30, 30, 26, 30, 14, 34, 12, 14]),
+      sheet('Devoluciones', notesSheet, [16, 12, 30, 12, 30, 30, 26, 30, 14, 34, 12, 14]),
       sheet('Compras', purchasesSheet, [16, 30, 14, 14, 10, 10, 14, 14, 12, 30, 16, 14, 14, 14, 12]),
       sheet('Compras detalle', linesSheet, [16, 14, 28, 40, 10, 14, 14, 16, 8, 14, 10]),
       sheet('Pagos a proveedores', paymentsSheet, [16, 12, 30, 14, 14, 40, 36, 30, 14]),
@@ -408,6 +445,7 @@ export async function buildPackage(p: PackageData) {
       sheet('Traslados y retiros', movesSheet, [16, 10, 14, 24, 24, 14, 30, 14]),
       sheet('Cierres de caja', cashSheet, [10, 14, 16, 12, 14, 16, 14, 14, 14, 12, 14, 12, 12, 14, 14, 12, 14, 14, 30]),
       sheet('Clientes y fiados', creditSheet, [30, 26, 18, 30, 14, 18, 34]),
+      sheet('Cartera por edades', agingSheet, [30, 18, 14, 12, 14, 14, 14, 16, 16, 14, 14, 16, 16]),
       sheet('Addi y Sistecrédito', entitySheet, [16, 14, 26, 16, 14, 14, 14, 14, 14]),
       sheet('Nómina', payrollSheet, [10, 28, 16, 16, 10, 14, 16, 12, 12, 14, 14, 14, 20, 12, 30]),
       sheet('Libro diario', journalSheet, [16, 14, 14, 40, 12, 36, 28, 14, 14]),
