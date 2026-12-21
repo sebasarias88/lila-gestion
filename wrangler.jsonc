@@ -2,7 +2,12 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   // Real system for Lila Store (data in D1). The public demo is the "demo" environment below.
   "name": "lila-gestion",
+  // Lila Store's own Cloudflare account (lilastore759@gmail.com).
+  "account_id": "42bb224fb957b2e5870d1438dee262bc",
   "main": "worker/index.ts",
+  // Served only at sistema.lilastore.com.co (the DNS record is created on deploy).
+  "workers_dev": false,
+  "routes": [{ "pattern": "sistema.lilastore.com.co", "custom_domain": true }],
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
@@ -14,26 +19,32 @@
   },
   // Workers AI for the help assistant.
   "ai": { "binding": "AI" },
-  // Database. After `pnpm wrangler d1 create lila-gestion`, paste the id it prints here.
+  // Database (D1, created in Lila's account).
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "lila-gestion",
-      "database_id": "PEGAR-AQUI-EL-ID-DE-D1",
+      "database_id": "281d66b1-09c3-42ab-a802-0ec87b26101b",
       "migrations_dir": "migrations",
     },
   ],
   "vars": {
-    // "live" once the electronic-invoicing provider is connected.
-    "DIAN_MODE": "simulated",
+    // "live" sends every document to Factus. While FACTUS_BASE_URL is the sandbox, nothing reaches the
+    // real DIAN; on go-live it changes to Factus production together with the production secrets.
+    "DIAN_MODE": "live",
+    "FACTUS_BASE_URL": "https://api-sandbox.factus.com.co",
   },
-  // Optional secret (wrangler secret put TELEGRAM_BOT_TOKEN): bot created with @BotFather.
+  // Secrets (pnpm exec wrangler secret put NAME): FACTUS_CLIENT_ID, FACTUS_CLIENT_SECRET,
+  // FACTUS_USERNAME, FACTUS_PASSWORD, WEB_ORDERS_SECRET, and optionally TELEGRAM_BOT_TOKEN.
+  // AUTH_ITERATIONS=100000 only after moving to Workers Paid.
 
   "env": {
     // Public demo: no database, everything lives in the visitor's browser.
     // Built with VITE_BACKEND=demo (see `pnpm deploy:demo`).
     "demo": {
       "name": "lila-gestion-demo",
+      "workers_dev": true,
+      "routes": [],
       "ai": { "binding": "AI" },
       "d1_databases": [],
       "vars": { "DIAN_MODE": "simulated" },
