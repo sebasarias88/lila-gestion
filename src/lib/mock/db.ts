@@ -751,8 +751,8 @@ export const api = {
   },
   async addCreditPayment(input: { customerId: string; amount: number; methodId: string; branch: BranchId; userId: string; refs?: string[]; accountId?: string; supplierId?: string }) {
     await wait(500)
-    const { invoices, balance } = customerInvoices(input.customerId)
-    if (input.amount > balance + 1) throw new Error(`El abono es mayor que la deuda (${Math.max(0, balance).toLocaleString('es-CO')})`)
+    const { invoices, debt } = customerInvoices(input.customerId)
+    if (input.amount > debt + 1) throw new Error(`El abono es mayor que la deuda (${debt.toLocaleString('es-CO')})`)
     const order = [...invoices].sort((a, b) => Number(input.refs?.includes(b.ref) ?? 0) - Number(input.refs?.includes(a.ref) ?? 0))
     let left = input.amount
     const allocations: { ref: string; amount: number }[] = []
@@ -1365,7 +1365,8 @@ function customerInvoices(customerId: string) {
     unallocated += m.amount - allocs.reduce((a, x) => a + x.amount, 0)
   }
   const invoices = [...open.values()].map(i => ({ ...i, balance: i.amount - i.paid })).filter(i => i.balance > 0)
-  return { invoices, unallocated, balance: invoices.reduce((a, i) => a + i.balance, 0) - unallocated }
+  const debt = invoices.reduce((a, i) => a + i.balance, 0)
+  return { invoices, unallocated, debt, balance: debt - unallocated }
 }
 
 /** Everything that went through one cash session, per payment method. */

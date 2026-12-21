@@ -21,13 +21,15 @@ export function CustomersPage() {
   const [statement, setStatement] = useState<Customer | null>(null)
   const [receipt, setReceipt] = useState<{ data: ReceiptData; customer: Customer } | null>(null)
 
+  /** Debt on credit and credit in favor are kept apart: only the owner decides to cross them. */
   const balances = useMemo(() => {
-    const map = new Map<string, { balance: number; last: CreditMovement | null }>()
-    for (const m of (movements.data ?? []).slice().reverse()) {
-      const cur = map.get(m.customerId) ?? { balance: 0, last: null }
-      cur.balance += m.type === 'cargo' ? m.amount : -m.amount
-      cur.last = m
-      map.set(m.customerId, cur)
+    const byCustomer = new Map<string, CreditMovement[]>()
+    for (const m of movements.data ?? []) byCustomer.set(m.customerId, [...(byCustomer.get(m.customerId) ?? []), m])
+    const map = new Map<string, { balance: number; inFavor: number; last: CreditMovement | null }>()
+    for (const [id, moves] of byCustomer) {
+      const acc = customerAccount(moves)
+      const last = moves.reduce<CreditMovement | null>((a, m) => (!a || m.at > a.at ? m : a), null)
+      map.set(id, { balance: acc.debt, inFavor: acc.unallocated, last })
     }
     return map
   }, [movements.data])
@@ -72,6 +74,7 @@ export function CustomersPage() {
             {rows.map(c => {
               const b = balances.get(c.id)
               const balance = b?.balance ?? 0
+              const inFavor = b?.inFavor ?? 0
               return (
                 <tr key={c.id} className="hover:bg-lila-50/50">
                   <td className="px-4 py-3">
@@ -84,15 +87,9 @@ export function CustomersPage() {
                     {c.docType} {c.docNumber}
                   </td>
                   <td className="px-4 py-3">{c.kind === 'mayorista' ? <Badge tone="lila">Mayorista</Badge> : <Badge>Detal</Badge>}</td>
-                  <td className={`px-4 py-3 text-right font-extrabold tabular ${balance > 0 ? 'text-warn' : balance < 0 ? 'text-ok' : 'text-ink-soft'}`}>
-                    {balance < 0 ? (
-                      <>
-                        {money(-balance)}
-                        <div className="text-xs font-semibold">saldo a favor</div>
-                      </>
-                    ) : (
-                      money(balance)
-                    )}
+                  <td className={`px-4 py-3 text-right font-extrabold tabular ${balance > 0 ? 'text-warn' : 'text-ink-soft'}`}>
+                    {money(balance)}
+                    {inFavor > 0 && <div className="text-xs font-semibold text-ok">{money(inFavor)} a favor</div>}
                   </td>
                   <td className="px-4 py-3 text-xs text-ink-soft">{b?.last ? `${movementLabel(b.last)} ${money(b.last.amount)} · ${dateOnly(b.last.at)}` : '—'}</td>
                   <td className="px-4 py-3 text-xs">{c.reminderEveryDays ? `Cada ${c.reminderEveryDays} días` : <span className="text-ink-soft">Apagado</span>}</td>
@@ -314,7 +311,8 @@ function StatementModal({ customer, movements, onClose }: { customer: Customer; 
       '',
       ...open.map(i => `• ${i.ref} del ${dateOnly(i.at)}: debe ${money(i.balance)} de ${money(i.amount)}`),
       '',
-      acc.balance > 0 ? `Total pendiente: ${money(acc.balance)}` : acc.balance < 0 ? `Tienes saldo a favor de ${money(-acc.balance)}` : 'Tu cuenta está a paz y salvo. ¡Gracias!',
+      acc.debt > 0 ? `Total pendiente: ${money(acc.debt)}` : 'Tu cuenta está a paz y salvo. ¡Gracias!',
+      ...(acc.unallocated > 0 ? [`Tienes saldo a favor de ${money(acc.unallocated)} para usar en tus compras.`] : []),
     ].join('\n')
     openExternal(`https://wa.me/57${customer.phone}?text=${encodeURIComponent(text)}`)
   }
@@ -366,7 +364,8 @@ function StatementModal({ customer, movements, onClose }: { customer: Customer; 
           <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
             <Stat label="Comprado a crédito" value={money(billed)} />
             <Stat label="Abonado" value={money(paid)} />
-            <Stat label={acc.balance < 0 ? 'Saldo a favor' : 'Debe en total'} value={money(Math.abs(acc.balance))} tone={acc.balance > 0 ? 'warn' : 'ok'} />
+            <Stat label="Debe en total" value={money(acc.debt)} tone={acc.debt > 0 ? 'warn' : 'ok'} />
+            {acc.unallocated > 0 && <Stat label="Saldo a favor" value={money(acc.unallocated)} tone="ok" />}
             <Stat label="Facturas pendientes" value={acc.invoices.filter(i => i.balance > 0).length} />
           </div>
 

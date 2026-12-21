@@ -121,7 +121,7 @@ async function customerInvoices(s: Store, customerId: string) {
   }
   const invoices = [...open.values()].map(i => ({ ...i, balance: i.amount - i.paid })).filter(i => i.balance > 0)
   const debt = invoices.reduce((a, i) => a + i.balance, 0)
-  return { invoices, unallocated, balance: debt - unallocated }
+  return { invoices, unallocated, debt, balance: debt - unallocated }
 }
 
 /** Splits a payment over the open invoices, oldest first (or the ones given first). */
@@ -280,8 +280,9 @@ async function saveSale(
       const amount = p.amount + p.surcharge
       if (m.id === 'saldo') {
         // The credit in favor (from a return) pays this sale: the payments that made it now cover this invoice.
-        const { balance } = await customerInvoices(s, input.customerId!)
-        if (-balance < amount - 1) fail(`El cliente solo tiene ${cop(Math.max(0, -balance))} de saldo a favor`)
+        // Only the credit in favor counts: what the customer owes on credit is never netted here (the owner decides that).
+        const { unallocated } = await customerInvoices(s, input.customerId!)
+        if (unallocated < amount - 1) fail(`El cliente solo tiene ${cop(Math.max(0, unallocated))} de saldo a favor`)
         s.put('credit_movements', {
           id: uid(),
           customerId: input.customerId!,
@@ -1060,8 +1061,8 @@ export const ops = {
     const s = ctx.store
     if (!(input.amount > 0)) fail('El abono debe ser mayor a cero')
     const c = (await s.get<Customer>('customers', input.customerId)) ?? fail('Cliente no encontrado')
-    const { invoices, balance } = await customerInvoices(s, input.customerId)
-    if (input.amount > balance + 1) fail(`El abono es mayor que la deuda (${cop(Math.max(0, balance))})`)
+    const { invoices, debt } = await customerInvoices(s, input.customerId)
+    if (input.amount > debt + 1) fail(`El abono es mayor que la deuda (${cop(debt)})`)
     const allocations = allocate(invoices, Math.round(input.amount), input.refs)
     const id = uid()
     const number = `RC${await s.next('rc')}`

@@ -27,7 +27,8 @@ export function Checkout({ open, onClose, lines, docType, customer }: { open: bo
   const create = useAction(api.createSale, [qk.sales, qk.products, qk.receivables, qk.credit, qk.audit, qk.purchases, qk.supplierPayments])
   const suppliers = useSuppliers()
   const credit = useCustomerCredit(open ? (customer?.id ?? null) : null)
-  const inFavor = Math.max(0, -(credit.data?.balance ?? 0))
+  /** Credit in favor only (from returns): debt on credit is never netted at the counter. */
+  const inFavor = Math.max(0, credit.data?.unallocated ?? 0)
 
   // Reset only when the modal opens: after paying, the cart is cleared and the
   // receipt must stay on screen.
