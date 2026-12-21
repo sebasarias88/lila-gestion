@@ -519,7 +519,20 @@ function InvoicingTab() {
   )
 }
 
-type FactusRange = { id: number; document: string; prefix: string; from: number; to: number; current: number; resolution_number: string | null; end_date: string | null }
+/** A numbering range as Factus sends it (several fields can come empty, e.g. in the sandbox). */
+type FactusRange = {
+  id: number
+  document: string | { name?: string } | null
+  prefix: string | null
+  from: number | string | null
+  to: number | string | null
+  current: number | string | null
+  resolution_number: string | null
+  end_date: string | null
+}
+
+const rangeNumber = (v: number | string | null | undefined) => (v === null || v === undefined || v === '' || Number.isNaN(Number(v)) ? '—' : Number(v).toLocaleString('es-CO'))
+const rangeDocument = (d: FactusRange['document']) => (typeof d === 'string' ? d : (d?.name ?? 'Documento'))
 
 /**
  * Factus: which environment the system talks to and which numbering ranges it uses.
@@ -546,8 +559,8 @@ function FactusCard({ onSave }: { onSave: (patch: Partial<typeof staticData.invo
   }
   const option = (r: FactusRange) => ({
     value: String(r.id),
-    label: `${r.prefix || '(sin prefijo)'} · ${r.document}`,
-    hint: `${r.from.toLocaleString('es-CO')} a ${r.to.toLocaleString('es-CO')} · va en ${r.current.toLocaleString('es-CO')}${r.resolution_number ? ` · Res. ${r.resolution_number}` : ''}${r.end_date ? ` · vence ${dateOnly(r.end_date)}` : ''}`,
+    label: `${r.prefix || '(sin prefijo)'} · ${rangeDocument(r.document)}`,
+    hint: `${rangeNumber(r.from)} a ${rangeNumber(r.to)} · va en ${rangeNumber(r.current)}${r.resolution_number ? ` · Res. ${r.resolution_number}` : ''}${r.end_date ? ` · vence ${dateOnly(r.end_date)}` : ''}`,
   })
   return (
     <Card className="space-y-3 p-5">
