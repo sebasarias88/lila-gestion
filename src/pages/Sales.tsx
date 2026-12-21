@@ -365,6 +365,9 @@ function ReturnFlow({ sale, onClose }: { sale: Sale; onClose: () => void }) {
                   placeholder="Elige el cliente"
                 />
               )}
+              {sale.customerId && (
+                <p className="mt-2 text-sm font-bold">Queda a favor de {customers.data?.find(c => c.id === sale.customerId)?.name ?? 'el cliente de la factura'}</p>
+              )}
               <p className="mt-2 text-xs text-ink-soft">Para un cambio: el valor queda a favor del cliente y en la caja lo usa con el medio de pago “Saldo a favor del cliente”.</p>
             </div>
           )}
