@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
 import { BookUser, HandCoins, MessageCircle, Printer, ScrollText, UserPlus } from 'lucide-react'
 import { api, staticData } from '@/lib/backend'
-import { qk, moneyKeys, useAction, useCreditMovements, useCustomerCredit, useCustomers, useSuppliers } from '@/lib/queries'
+import { qk, moneyKeys, useAction, useCreditMovements, useCustomerCredit, useCustomers, useOfficialNumber, useSuppliers } from '@/lib/queries'
 import { useCurrentUser } from '@/lib/session'
 import { dateOnly, money } from '@/lib/format'
 import type { CreditMovement, Customer } from '@/lib/types'
@@ -140,6 +140,7 @@ export function CustomersPage() {
 function PaymentModal({ customer, balance, onClose, onPaid }: { customer: Customer; balance: number; onClose: () => void; onPaid: (r: ReceiptData) => void }) {
   const { user, branch } = useCurrentUser()
   const credit = useCustomerCredit(customer.id)
+  const official = useOfficialNumber()
   const suppliers = useSuppliers()
   const [amount, setAmount] = useState(0)
   const [methodId, setMethodId] = useState('efectivo')
@@ -239,7 +240,7 @@ function PaymentModal({ customer, balance, onClose, onPaid }: { customer: Custom
                   className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left text-sm cursor-pointer ${first.includes(i.ref) ? 'border-lila-400 bg-lila-50' : 'border-line'}`}
                 >
                   <span>
-                    <b>{i.ref}</b> <span className="text-xs text-ink-soft">{dateOnly(i.at)}</span> · debe {money(i.balance)}
+                    <b>{official(i.ref)}</b> <span className="text-xs text-ink-soft">{dateOnly(i.at)}</span> · debe {money(i.balance)}
                   </span>
                   <span className={i.take ? 'font-bold text-ok' : 'text-ink-soft'}>{i.take ? (i.take >= i.balance ? 'queda paga' : `abona ${money(i.take)}`) : '—'}</span>
                 </button>
@@ -287,6 +288,7 @@ function StatementModal({ customer, movements, onClose }: { customer: Customer; 
   const [receipt, setReceipt] = useState<ReceiptData | null>(null)
   const today = new Date()
   const acc = useMemo(() => customerAccount(movements, today), [movements]) // eslint-disable-line react-hooks/exhaustive-deps
+  const official = useOfficialNumber()
   const invoices = acc.invoices.filter(i => show === 'todas' || i.balance > 0).sort((a, b) => a.at.localeCompare(b.at))
   const billed = acc.invoices.reduce((a, i) => a + i.amount, 0)
   const paid = acc.payments.reduce((a, m) => a + m.amount, 0)
@@ -309,7 +311,7 @@ function StatementModal({ customer, movements, onClose }: { customer: Customer; 
     const text = [
       `Hola ${customer.name.split(' ')[0]} 💜, te compartimos tu estado de cuenta en Lila Store al ${dateOnly(today.toISOString())}:`,
       '',
-      ...open.map(i => `• ${i.ref} del ${dateOnly(i.at)}: debe ${money(i.balance)} de ${money(i.amount)}`),
+      ...open.map(i => `• ${official(i.ref)} del ${dateOnly(i.at)}: debe ${money(i.balance)} de ${money(i.amount)}`),
       '',
       acc.debt > 0 ? `Total pendiente: ${money(acc.debt)}` : 'Tu cuenta está a paz y salvo. ¡Gracias!',
       ...(acc.unallocated > 0 ? [`Tienes saldo a favor de ${money(acc.unallocated)} para usar en tus compras.`] : []),
@@ -377,7 +379,7 @@ function StatementModal({ customer, movements, onClose }: { customer: Customer; 
               <Table head={['Factura', 'Fecha', 'Valor', 'Abonado', 'Saldo', 'Días']}>
                 {invoices.map(i => (
                   <tr key={i.ref}>
-                    <td className="px-4 py-2 font-bold">{i.ref}</td>
+                    <td className="px-4 py-2 font-bold">{official(i.ref)}</td>
                     <td className="cell-short px-4 py-2">{dateOnly(i.at)}</td>
                     <td className="px-4 py-2 text-right tabular">{money(i.amount)}</td>
                     <td className="px-4 py-2 text-right tabular text-ok">{money(i.paid)}</td>
@@ -402,13 +404,13 @@ function StatementModal({ customer, movements, onClose }: { customer: Customer; 
                   return (
                     <tr key={m.id}>
                       <td className="cell-short px-4 py-2">{dateOnly(m.at)}</td>
-                      <td className="cell-short px-4 py-2">{m.number ?? (m.methodId === 'nota_credito' ? m.ref : '—')}</td>
+                      <td className="cell-short px-4 py-2">{m.number ?? (m.methodId === 'nota_credito' ? official(m.ref) : '—')}</td>
                       <td className="px-4 py-2">
                         {movementLabel(m)}
                         {m.methodId && m.methodId !== 'nota_credito' && <div className="text-xs text-ink-soft">{staticData.paymentMethods.find(p => p.id === m.methodId)?.name ?? m.methodId}</div>}
                       </td>
                       <td className="px-4 py-2 text-right font-bold tabular text-ok">{money(m.amount)}</td>
-                      <td className="px-4 py-2 text-xs text-ink-soft">{(m.allocations ?? []).map(a => `${a.ref} ${money(a.amount)}`).join(' · ') || 'Saldo a favor'}</td>
+                      <td className="px-4 py-2 text-xs text-ink-soft">{(m.allocations ?? []).map(a => `${official(a.ref)} ${money(a.amount)}`).join(' · ') || 'Saldo a favor'}</td>
                       <td className="px-4 py-2 text-right tabular">{b ? money(b.after) : ''}</td>
                       <td className="px-2 py-2 print:hidden">
                         {m.methodId !== 'nota_credito' && b && (

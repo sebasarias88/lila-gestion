@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import toast from 'react-hot-toast'
 import { Link } from '@tanstack/react-router'
-import { EyeOff, HandCoins, Lock, Printer, Receipt, Send, Wallet } from 'lucide-react'
+import { Calculator, HandCoins, Lock, Printer, Receipt, Send, Wallet } from 'lucide-react'
 import { api, staticData } from '@/lib/backend'
 import { qk, moneyKeys, useAction, useCashSessions, useCashSummary } from '@/lib/queries'
 import { useCurrentUser } from '@/lib/session'
@@ -71,12 +71,9 @@ export function CashPage() {
                 </li>
               ))}
             </ul>
-            {canSeeAll && (
-              <div className="mt-4 rounded-xl bg-lila-50 p-3 text-sm">
-                <CashBreakdown s={d} opening={d.session.openingCash} />
-                <div className="mt-1 text-xs text-ink-soft">La vendedora no ve este valor.</div>
-              </div>
-            )}
+            <div className="mt-4 rounded-xl bg-lila-50 p-3 text-sm">
+              <CashBreakdown s={d} opening={d.session.openingCash} />
+            </div>
           </Card>
 
           <Card className="p-5">
@@ -149,7 +146,7 @@ export function CashPage() {
         {sessions.isLoading ? (
           <SkeletonRows rows={3} />
         ) : (
-          <Table head={['Sede', 'Cerró', 'Fecha', 'Ventas', 'Contado', canSeeAll ? 'Esperado' : '', 'Retiro', 'Quedó de base', 'Diferencia']}>
+          <Table head={['Sede', 'Cerró', 'Fecha', 'Ventas', 'Contado', 'Esperado', 'Retiro', 'Quedó de base', 'Diferencia']}>
             {history.map(s => (
               <tr key={s.id} className="cursor-pointer hover:bg-lila-50/40" onClick={() => setDetail(s)}>
                 <td className="px-4 py-3">{branchName[s.branch]}</td>
@@ -157,7 +154,7 @@ export function CashPage() {
                 <td className="px-4 py-3 text-ink-soft">{dateTime(s.closedAt!)}</td>
                 <td className="px-4 py-3 text-right tabular">{s.summary ? money(s.summary.salesTotal) : '—'}</td>
                 <td className="px-4 py-3 text-right tabular">{money(s.countedCash ?? 0)}</td>
-                <td className="px-4 py-3 text-right tabular">{canSeeAll ? money(s.expectedCash ?? 0) : ''}</td>
+                <td className="px-4 py-3 text-right tabular">{money(s.expectedCash ?? 0)}</td>
                 <td className="px-4 py-3 text-right tabular">{s.closingWithdrawal ? money(s.closingWithdrawal) : '—'}</td>
                 <td className="px-4 py-3 text-right tabular">{s.leftInDrawer !== undefined ? money(s.leftInDrawer) : '—'}</td>
                 <td className="px-4 py-3 text-right">
@@ -177,7 +174,7 @@ export function CashPage() {
       {closing && open && <CloseCash session={open} onClose={() => setClosing(false)} />}
       {collecting && <CollectionModal onClose={() => setCollecting(false)} />}
       {withdrawing && <WithdrawModal onClose={() => setWithdrawing(false)} />}
-      {detail && <ClosingDetail session={detail} showExpected={canSeeAll} onClose={() => setDetail(null)} />}
+      {detail && <ClosingDetail session={detail} showExpected onClose={() => setDetail(null)} />}
     </>
   )
 }
@@ -235,8 +232,9 @@ function CashBreakdown({ s, opening }: { s: CashSummaryData; opening: number }) 
 const bills = [100000, 50000, 20000, 10000, 5000, 2000, 1000]
 
 /**
- * Blind count by denomination. Then the owner decides how much she takes and what stays
- * as the base for the next day. The difference only appears after closing.
+ * Count by denomination with the expected cash in view, so whoever closes can look for a
+ * difference before closing. Then the owner decides how much she takes and what stays as
+ * the base for the next day.
  */
 function CloseCash({ session, onClose }: { session: CashSession; onClose: () => void }) {
   const { user } = useCurrentUser()
@@ -251,6 +249,8 @@ function CloseCash({ session, onClose }: { session: CashSession; onClose: () => 
   const [note, setNote] = useState('')
   const [pin, setPin] = useState(false)
   const close = useAction(api.closeCash, moneyKeys)
+  const summary = useCashSummary(session.id)
+  const expected = summary.data?.expectedCash
   const counted = bills.reduce((a, b) => a + b * (count[b] ?? 0), 0) + coins
   const left = counted - withdrawal
   const result = close.data
@@ -314,8 +314,8 @@ function CloseCash({ session, onClose }: { session: CashSession; onClose: () => 
       ) : step === 'count' ? (
         <>
           <div className="mb-4 flex items-start gap-2 rounded-xl bg-lila-50 p-3 text-sm">
-            <EyeOff className="mt-0.5 size-4 shrink-0 text-lila-600" />
-            Cuenta el efectivo por denominación. No verás el valor esperado hasta cerrar.
+            <Calculator className="mt-0.5 size-4 shrink-0 text-lila-600" />
+            Cuenta el efectivo por denominación. Abajo ves cuánto debería haber: si no cuadra, revisa antes de cerrar.
           </div>
           <div className="grid grid-cols-2 gap-2">
             {bills.map(b => (
@@ -334,9 +334,32 @@ function CloseCash({ session, onClose }: { session: CashSession; onClose: () => 
               <MoneyInput label="Monedas" value={coins} onChange={setCoins} />
             </div>
           </div>
-          <div className="mt-4 flex justify-between rounded-xl bg-muted p-3 font-extrabold">
-            <span>Total contado</span>
-            <span className="tabular">{money(counted)}</span>
+          <div className="mt-4 space-y-2 rounded-xl bg-muted p-3">
+            <div className="flex justify-between font-extrabold">
+              <span>Total contado</span>
+              <span className="tabular">{money(counted)}</span>
+            </div>
+            {summary.isLoading ? (
+              <Skeleton className="h-5 w-full" />
+            ) : expected !== undefined ? (
+              <>
+                <details className="text-sm">
+                  <summary className="flex cursor-pointer justify-between font-bold">
+                    <span>Debería haber</span>
+                    <span className="tabular">{money(expected)}</span>
+                  </summary>
+                  <div className="mt-2 rounded-lg bg-white p-2 text-xs">
+                    <CashBreakdown s={summary.data!} opening={session.openingCash} />
+                  </div>
+                </details>
+                <div
+                  className={`flex justify-between rounded-lg px-3 py-2 font-extrabold ${counted === expected ? 'bg-ok-soft text-ok' : counted > expected ? 'bg-warn-soft text-warn' : 'bg-bad-soft text-bad'}`}
+                >
+                  <span>{counted === expected ? 'La caja cuadra' : counted > expected ? 'Sobran' : 'Faltan'}</span>
+                  <span className="tabular">{counted === expected ? '✓' : money(Math.abs(counted - expected))}</span>
+                </div>
+              </>
+            ) : null}
           </div>
         </>
       ) : (

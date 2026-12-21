@@ -1,3 +1,4 @@
+import { useCallback, useMemo } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './backend'
 
@@ -83,4 +84,21 @@ export function useAction<TVars, TResult>(fn: (vars: TVars) => Promise<TResult>,
     networkMode: 'always',
     onSuccess: () => Promise.all(invalidate.map(queryKey => qc.invalidateQueries({ queryKey }))),
   })
+}
+
+/**
+ * Turns an internal reference (LG5, NC2) into the official DIAN number Factus assigned
+ * (SETP990049754, NC3062). Documents without one keep the internal reference.
+ */
+export function useOfficialNumber() {
+  const sales = useSales()
+  const map = useMemo(() => {
+    const m = new Map<string, string>()
+    for (const s of sales.data ?? []) {
+      if (s.dianNumber) m.set(s.number, s.dianNumber)
+      for (const c of s.creditNotes ?? []) if (c.dianNumber) m.set(c.number, c.dianNumber)
+    }
+    return m
+  }, [sales.data])
+  return useCallback((ref: string) => map.get(ref) ?? ref, [map])
 }

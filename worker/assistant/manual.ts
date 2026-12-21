@@ -96,14 +96,14 @@ En **Vender**, botón **Abrir cajón**, escribe el motivo (ej. cambio de billete
     body: `
 Pantalla **Caja y cierre**. Muestra el turno abierto de la sede: ventas por medio de pago, **Abonos de fiados** (con el nombre del cliente), **Gastos pagados con la caja**, veces que se abrió el cajón sin venta y **Recaudos de crédito recibidos**.
 - **Registrar recaudo de crédito**: cuando alguien viene a pagar en la tienda su cuota de Sistecrédito o Addi. Escribe la entidad, el nombre, la cédula y el valor. NO es una venta (así nunca queda la venta doble): es dinero que se le entrega a la entidad. En la tarde se cruza con el reporte del sistema de crédito.
-- **Cerrar caja**: cuenta los billetes por denominación y las monedas y toca **Cerrar con $...**. El cierre es ciego: no ves cuánto debería haber hasta confirmar. Después aparece si cuadró, sobró o faltó, y el resumen le llega a la dueña por Telegram.
+- **Cerrar caja**: cuenta los billetes por denominación y las monedas y toca **Cerrar con $...**. Mientras cuentas ves cuánto debería haber y si sobra o falta, para revisar antes de cerrar. Al cerrar queda registrado si cuadró, sobró o faltó, y el resumen le llega a la dueña por Telegram.
 - **Cierres anteriores**: historial con las diferencias.`,
   },
   {
     title: 'Caja: lo que solo ve la dueña',
     roles: OWNER,
     body: `
-- En **Caja y cierre** la dueña ve la base de apertura y el **Efectivo esperado** del turno.
+- En **Caja y cierre** se ve la base de apertura y el **Efectivo esperado** del turno.
 - **Cruzar y marcar entregados**: después de revisar el reporte del sistema de crédito y entregar el dinero, marca los recaudos como entregados.`,
   },
   {
