@@ -79,6 +79,7 @@ En la ventana **Cobrar**:
 1. En **Vender**, agrega los productos y elige la lista de precios y el cliente.
 2. Toca **Cotizar**, escribe el cliente y la vigencia (3, 8 o 15 días) y **Crear cotización**.
 3. En la pantalla **Cotizaciones**: **Ver / PDF** muestra la cotización como la ve el cliente (con botón **Descargar PDF**), **WhatsApp** se la envía con el enlace, y **Pasar a venta** la carga en la caja con los mismos precios para cobrarla.
+4. **Editar**: abre la cotización en **Vender** con sus productos, cantidades, lista de precios y cliente. Arriba sale el aviso "Editando la cotización COT-…". Agrega, quita o cambia lo que necesites y toca **Guardar cotización** → **Guardar cambios**. Queda con el mismo número (no se crea otra) y la vigencia se cuenta desde hoy; luego puedes volver a enviarla por **WhatsApp**. Para no guardar los cambios toca la **X** del aviso. Una cotización que ya pasó a venta no se puede editar.
 - Una cotización vencida o ya convertida se marca como tal.`,
   },
   {

@@ -528,6 +528,28 @@ export const api = {
     save()
     return q
   },
+  async updateQuote(input: { id: string; customerId: string | null; customerName: string; priceList: PriceList; lines: SaleLine[]; validDays: number; userId: string }) {
+    await wait(500)
+    const old = db.quotes.find(q => q.id === input.id)
+    if (!old) throw new Error('Cotización no encontrada')
+    if (old.status === 'convertida') throw new Error(`${old.number} ya se pasó a venta y no se puede editar`)
+    if (!input.lines.length) throw new Error('La cotización debe tener al menos un producto')
+    const valid = new Date()
+    valid.setDate(valid.getDate() + input.validDays)
+    Object.assign(old, {
+      customerId: input.customerId,
+      customerName: input.customerName || old.customerName,
+      priceList: input.priceList,
+      lines: input.lines,
+      total: input.lines.reduce((a, l) => a + l.unitPrice * l.qty, 0),
+      validUntil: valid.toISOString(),
+      status: 'abierta',
+      updatedAt: now(),
+    })
+    log(input.userId, null, 'Cotización editada', `${old.number} para ${old.customerName}`)
+    save()
+    return old
+  },
 
   // ── Transfers ──────────────────────────────────────────────
   async transfers() {
