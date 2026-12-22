@@ -1,6 +1,6 @@
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import toast from 'react-hot-toast'
-import { ExternalLink, FileText, MessageCircle, Printer, ShoppingCart } from 'lucide-react'
+import { ExternalLink, FileText, MessageCircle, Pencil, Printer, ShoppingCart } from 'lucide-react'
 import { useCustomers, useQuote, useQuotes } from '@/lib/queries'
 import { useCart, useSession } from '@/lib/session'
 import { dateOnly, daysFromNow, money, priceListName, taxOf } from '@/lib/format'
@@ -35,6 +35,14 @@ export function QuotesPage() {
     navigate({ to: '/caja' })
   }
 
+  /** Opens the quote in the POS to change products, quantities, customer or validity; it keeps its number. */
+  const edit = (q: Quote) => {
+    if (cart.lines.length && !cart.editingQuote && !window.confirm('Hay una venta en curso en la caja. ¿Reemplazarla por esta cotización para editarla?')) return
+    cart.editQuote(q)
+    toast.success(`Editando ${q.number}: cambia lo que necesites y toca "Guardar cotización".`)
+    navigate({ to: '/caja' })
+  }
+
   const sendWhatsApp = (q: Quote) => {
     const phone = customers.data?.find(c => c.id === q.customerId)?.phone ?? ''
     openExternal(`https://wa.me/${phone ? '57' + phone : ''}?text=${encodeURIComponent(quoteText(q))}`)
@@ -42,7 +50,7 @@ export function QuotesPage() {
 
   return (
     <>
-      <PageHeader title="Cotizaciones" subtitle="Créalas desde la caja con el botón Cotizar. Se envían por WhatsApp y con un clic pasan a venta, con los mismos precios." />
+      <PageHeader title="Cotizaciones" subtitle="Créalas desde la caja con el botón Cotizar. Se pueden editar, se envían por WhatsApp y con un clic pasan a venta, con los mismos precios." />
       <Card>
         {quotes.isLoading ? (
           <SkeletonRows rows={4} />
@@ -64,6 +72,7 @@ export function QuotesPage() {
                     </div>
                     <div className="text-sm text-ink-soft">
                       {q.lines.length} productos · lista {priceListName[q.priceList]} · creada {dateOnly(q.createdAt)}
+                      {q.updatedAt ? ` · editada ${dateOnly(q.updatedAt)}` : ''}
                     </div>
                   </div>
                   <div className="text-right">
@@ -75,6 +84,9 @@ export function QuotesPage() {
                   <div className="flex flex-wrap gap-2">
                     <Button size="sm" variant="secondary" icon={<ExternalLink className="size-4" />} onClick={() => navigate({ to: '/c/$quoteId', params: { quoteId: q.id } })}>
                       Ver / PDF
+                    </Button>
+                    <Button size="sm" variant="secondary" icon={<Pencil className="size-4" />} disabled={status === 'convertida'} onClick={() => edit(q)}>
+                      Editar
                     </Button>
                     <Button size="sm" variant="secondary" icon={<MessageCircle className="size-4" />} onClick={() => sendWhatsApp(q)}>
                       WhatsApp

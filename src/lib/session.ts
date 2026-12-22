@@ -42,6 +42,8 @@ type CartState = {
   priceList: PriceList
   customerId: string | null
   quoteId: string | null
+  /** Quote being edited in the POS: saving updates it instead of creating a new one. */
+  editingQuote: { id: string; number: string; customerName: string } | null
   add: (variantId: string, qty?: number) => void
   setQty: (variantId: string, qty: number) => void
   setCustomPrice: (variantId: string, price: number, note?: string) => void
@@ -50,6 +52,7 @@ type CartState = {
   setPriceList: (p: PriceList) => void
   setCustomer: (id: string | null) => void
   loadQuote: (quoteId: string, priceList: PriceList, customerId: string | null, lines: SaleLine[]) => void
+  editQuote: (quote: { id: string; number: string; customerName: string; priceList: PriceList; customerId: string | null; lines: SaleLine[] }) => void
   clear: () => void
 }
 
@@ -60,6 +63,7 @@ export const useCart = create<CartState>()(
       priceList: 'detal',
       customerId: null,
       quoteId: null,
+      editingQuote: null,
       add: (variantId, qty = 1) =>
         set(s => {
           const existing = s.lines.find(l => l.variantId === variantId)
@@ -74,8 +78,16 @@ export const useCart = create<CartState>()(
       setPriceList: priceList => set({ priceList }),
       setCustomer: customerId => set({ customerId }),
       loadQuote: (quoteId, priceList, customerId, lines) =>
-        set({ quoteId, priceList, customerId, lines: lines.map(l => ({ variantId: l.variantId, qty: l.qty })) }),
-      clear: () => set({ lines: [], customerId: null, quoteId: null, priceList: 'detal' }),
+        set({ quoteId, editingQuote: null, priceList, customerId, lines: lines.map(l => ({ variantId: l.variantId, qty: l.qty, discountPct: l.discountPct })) }),
+      editQuote: q =>
+        set({
+          quoteId: null,
+          editingQuote: { id: q.id, number: q.number, customerName: q.customerName },
+          priceList: q.priceList,
+          customerId: q.customerId,
+          lines: q.lines.map(l => ({ variantId: l.variantId, qty: l.qty, discountPct: l.discountPct })),
+        }),
+      clear: () => set({ lines: [], customerId: null, quoteId: null, editingQuote: null, priceList: 'detal' }),
     }),
     { name: 'lila-gestion-cart' },
   ),

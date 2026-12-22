@@ -103,7 +103,7 @@ export function Checkout({ open, onClose, lines, docType, customer }: { open: bo
         lines,
         payments,
         online,
-        quoteId: cart.quoteId ?? undefined,
+        quoteId: cart.quoteId ?? cart.editingQuote?.id ?? undefined,
       })
     } catch (e) {
       toast.error((e as Error).message)

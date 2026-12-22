@@ -801,6 +801,28 @@ export const ops = {
     await s.commit()
     return q
   },
+  /** Edits a quote in place: same number, new products, prices, customer and validity. */
+  async updateQuote(ctx: Ctx, input: { id: string; customerId: string | null; customerName: string; priceList: PriceList; lines: SaleLine[]; validDays: number }) {
+    const s = ctx.store
+    const old = (await s.get<Quote>('quotes', input.id)) ?? fail('Cotización no encontrada')
+    if (old.status === 'convertida') fail(`${old.number} ya se pasó a venta y no se puede editar`)
+    if (!input.lines.length) fail('La cotización debe tener al menos un producto')
+    const q: Quote = {
+      ...old,
+      customerId: input.customerId,
+      customerName: input.customerName || old.customerName,
+      priceList: input.priceList,
+      lines: input.lines,
+      total: input.lines.reduce((a, l) => a + l.unitPrice * l.qty, 0),
+      validUntil: new Date(Date.now() + input.validDays * 864e5).toISOString(),
+      status: 'abierta',
+      updatedAt: now(),
+    }
+    s.put('quotes', q)
+    s.log(ctx.user.id, null, 'Cotización editada', `${q.number} para ${q.customerName}: $${cop(old.total)} → $${cop(q.total)}`)
+    await s.commit()
+    return q
+  },
 
   // ── Transfers ──────────────────────────────────────────────
   transfers: (ctx: Ctx) => ctx.store.all<Transfer>('transfers'),

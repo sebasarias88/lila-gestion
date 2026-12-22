@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
-import { Banknote, FileText, Minus, PackagePlus, Percent, Plus, ScanBarcode, Search, Trash2, Truck, UserPlus, Vault } from 'lucide-react'
+import { Banknote, FileText, Minus, Pencil, X, PackagePlus, Percent, Plus, ScanBarcode, Search, Trash2, Truck, UserPlus, Vault } from 'lucide-react'
 import { api, mode, staticData } from '@/lib/backend'
 import { qk, useAction, useCustomers, useProducts } from '@/lib/queries'
 import { useCart, useCurrentUser } from '@/lib/session'
@@ -162,6 +162,26 @@ export function PosPage() {
             />
             {cart.quoteId && <Badge tone="lila">Desde cotización</Badge>}
           </div>
+          {cart.editingQuote && (
+            <div className="flex items-center gap-2 rounded-xl border border-lila-200 bg-lila-50 px-3 py-2 text-sm">
+              <Pencil className="size-4 shrink-0 text-lila-600" />
+              <span className="flex-1">
+                Editando la cotización <b>{cart.editingQuote.number}</b>. Cambia lo que necesites y toca <b>Guardar cotización</b>.
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  cart.clear()
+                  toast('Edición cancelada: la cotización quedó como estaba.')
+                }}
+                className="cursor-pointer rounded-lg p-1 text-ink-soft hover:bg-white hover:text-ink"
+                aria-label="Cancelar edición"
+                title="Cancelar edición"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+          )}
           <div className="flex gap-2">
             <Select
               className="flex-1"
@@ -259,7 +279,7 @@ export function PosPage() {
           {docType === 'interna' && <p className="text-xs text-ink-soft">No se envía a la DIAN. Igual cuenta en la caja, el inventario y los reportes de IVA.</p>}
           <div className="grid grid-cols-[auto_1fr] gap-2">
             <Button variant="secondary" size="lg" icon={<FileText className="size-4" />} disabled={!lines.length} onClick={() => setQuoteOpen(true)}>
-              Cotizar
+              {cart.editingQuote ? 'Guardar cotización' : 'Cotizar'}
             </Button>
             <Button size="lg" icon={<Banknote className="size-5" />} disabled={!lines.length} onClick={() => setCheckoutOpen(true)}>
               Cobrar {lines.length ? money(totals.total) : ''}
@@ -413,34 +433,42 @@ function QuoteModal({ open, onClose, lines, customerName }: { open: boolean; onC
   const { user } = useCurrentUser()
   const cart = useCart()
   const qc = useQueryClient()
-  const [name, setName] = useState(customerName)
+  const editing = cart.editingQuote
+  const [name, setName] = useState('')
   const [days, setDays] = useState<'3' | '8' | '15'>('8')
   const create = useAction(api.createQuote, [qk.quotes])
+  const update = useAction(api.updateQuote, [qk.quotes])
+  // Editing keeps the quote's customer name unless the sale has a different customer chosen.
+  const shownName = name || customerName || editing?.customerName || ''
+  const save = async () => {
+    const input = { customerId: cart.customerId, customerName: shownName, priceList: cart.priceList, lines, validDays: Number(days), userId: user!.id }
+    try {
+      const q = editing ? await update.mutateAsync({ ...input, id: editing.id }) : await create.mutateAsync(input)
+      await qc.invalidateQueries({ queryKey: qk.quotes })
+      cart.clear()
+      setName('')
+      onClose()
+      toast.success(editing ? `Cotización ${q.number} actualizada. Puedes volver a enviarla por WhatsApp desde Cotizaciones.` : `Cotización ${q.number} creada. Ya la puedes enviar por WhatsApp desde Cotizaciones.`)
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
+  }
   return (
     <Modal
       open={open}
       onClose={onClose}
-      title="Guardar como cotización"
+      title={editing ? `Guardar cambios en ${editing.number}` : 'Guardar como cotización'}
       size="sm"
       footer={
-        <Button
-          loading={create.isPending}
-          onClick={async () => {
-            const q = await create.mutateAsync({ customerId: cart.customerId, customerName: name || customerName, priceList: cart.priceList, lines, validDays: Number(days), userId: user!.id })
-            await qc.invalidateQueries({ queryKey: qk.quotes })
-            cart.clear()
-            onClose()
-            toast.success(`Cotización ${q.number} creada. Ya la puedes enviar por WhatsApp desde Cotizaciones.`)
-          }}
-        >
-          Crear cotización
+        <Button loading={create.isPending || update.isPending} onClick={save}>
+          {editing ? 'Guardar cambios' : 'Crear cotización'}
         </Button>
       }
     >
       <div className="space-y-3">
-        <Input label="Cliente" placeholder="Nombre del cliente" value={name || customerName} onChange={e => setName(e.target.value)} />
+        <Input label="Cliente" placeholder="Nombre del cliente" value={shownName} onChange={e => setName(e.target.value)} />
         <Select
-          label="Vigencia"
+          label={editing ? 'Vigencia (se cuenta desde hoy)' : 'Vigencia'}
           value={days}
           onChange={setDays}
           options={[

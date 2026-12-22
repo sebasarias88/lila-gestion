@@ -185,6 +185,8 @@ export type Quote = {
   validUntil: string
   status: 'abierta' | 'convertida' | 'vencida'
   createdAt: string
+  /** Last time it was edited (it keeps its number). */
+  updatedAt?: string
   saleId?: string
 }
 
