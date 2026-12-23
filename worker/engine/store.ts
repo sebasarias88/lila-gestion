@@ -36,6 +36,16 @@ export type Collection = keyof typeof COLLECTIONS
 
 export type Where = { branch?: string; from?: string; to?: string; status?: string; ref?: string; order?: 'asc' | 'desc'; limit?: number }
 
+/**
+ * A list already in JSON, sent to the browser as it is stored: the Worker never parses
+ * and re-serializes the rows, which is most of the CPU time of a big list.
+ */
+export class RawJson {
+  constructor(readonly json: string) {}
+}
+
+const collator = new Intl.Collator('es')
+
 export const now = () => new Date().toISOString()
 export const uid = () => crypto.randomUUID()
 
@@ -46,11 +56,24 @@ export const uid = () => crypto.randomUUID()
 export class Store {
   private writes: D1PreparedStatement[] = []
   private products: Product[] | null = null
+  /** Products read one by one in this request (same object every time, so edits add up). */
+  private loaded = new Map<string, Product>()
   readonly alerts: AuditEvent[] = []
 
   constructor(readonly db: D1Database) {}
 
   async all<T>(coll: Collection, where: Where = {}): Promise<T[]> {
+    const { results } = await this.select(coll, where)
+    return results.map(r => JSON.parse(r.data) as T)
+  }
+
+  /** Same rows as all(), but as one JSON array string for the browser (no parsing on the Worker). */
+  async allRaw(coll: Collection, where: Where = {}): Promise<RawJson> {
+    const { results } = await this.select(coll, where)
+    return new RawJson(`[${results.map(r => r.data).join(',')}]`)
+  }
+
+  private select(coll: Collection, where: Where) {
     const clauses: string[] = []
     const params: unknown[] = []
     if (where.branch) (clauses.push('branch = ?'), params.push(where.branch))
@@ -59,11 +82,10 @@ export class Store {
     if (where.status) (clauses.push('status = ?'), params.push(where.status))
     if (where.ref) (clauses.push('ref = ?'), params.push(where.ref))
     const sql = `SELECT data FROM ${coll}${clauses.length ? ` WHERE ${clauses.join(' AND ')}` : ''} ORDER BY at ${where.order === 'asc' ? 'ASC' : 'DESC'}${where.limit ? ` LIMIT ${Math.floor(where.limit)}` : ''}`
-    const { results } = await this.db
+    return this.db
       .prepare(sql)
       .bind(...params)
       .all<{ data: string }>()
-    return results.map(r => JSON.parse(r.data) as T)
   }
 
   async get<T>(coll: Collection, id: string): Promise<T | null> {
@@ -103,17 +125,52 @@ export class Store {
       byVariant.set(s.variant_id, cur)
     }
     for (const p of products) for (const v of p.variants) v.stock = byVariant.get(v.id) ?? { armenia: 0, quimbaya: 0 }
-    products.sort((a, b) => a.name.localeCompare(b.name, 'es'))
+    products.sort((a, b) => collator.compare(a.name, b.name))
     this.products = products
     return products
   }
 
+  /**
+   * The catalog for the browser: the product rows as stored plus the stock rows, joined
+   * and sorted there. Nothing is parsed on the Worker.
+   */
+  async catalogRaw(): Promise<RawJson> {
+    const [products, stock] = await Promise.all([
+      this.db.prepare('SELECT data FROM products').all<{ data: string }>(),
+      this.db.prepare('SELECT variant_id, branch, qty FROM stock WHERE qty <> 0').all<{ variant_id: string; branch: BranchId; qty: number }>(),
+    ])
+    const stockJson = stock.results.map(s => `["${s.variant_id}","${s.branch}",${s.qty}]`).join(',')
+    return new RawJson(`{"products":[${products.results.map(r => r.data).join(',')}],"stock":[${stockJson}]}`)
+  }
+
+  /**
+   * One variant with its product and live stock. Reads only that product, not the whole
+   * catalog: a sale with 3 lines reads 3 products instead of 1,700.
+   */
   async findVariant(variantId: string) {
-    for (const p of await this.allProducts()) {
+    const pick = (p: Product) => {
       const v = p.variants.find(x => x.id === variantId)
-      if (v) return { product: p, variant: v }
+      return v ? { product: p, variant: v } : null
     }
-    return null
+    if (this.products) {
+      for (const p of this.products) if (pick(p)) return pick(p)
+      return null
+    }
+    for (const p of this.loaded.values()) if (pick(p)) return pick(p)
+    const row = await this.db.prepare('SELECT data FROM products WHERE instr(data, ?) > 0 LIMIT 1').bind(`"id":"${variantId}"`).first<{ data: string }>()
+    if (!row) return null
+    const product = JSON.parse(row.data) as Product
+    const ids = product.variants.map(v => v.id)
+    const { results } = await this.db
+      .prepare(`SELECT variant_id, branch, qty FROM stock WHERE variant_id IN (${ids.map(() => '?').join(',')})`)
+      .bind(...ids)
+      .all<{ variant_id: string; branch: BranchId; qty: number }>()
+    for (const v of product.variants) {
+      v.stock = { armenia: 0, quimbaya: 0 }
+      for (const s of results) if (s.variant_id === v.id) v.stock[s.branch] = s.qty
+    }
+    this.loaded.set(product.id, product)
+    return pick(product)
   }
 
   /**
@@ -172,6 +229,7 @@ export class Store {
     const batch = this.writes
     this.writes = []
     this.products = null
+    this.loaded.clear()
     await this.db.batch(batch)
   }
 }

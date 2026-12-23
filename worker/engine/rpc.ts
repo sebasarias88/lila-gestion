@@ -2,7 +2,7 @@ import type { Env } from '../env'
 import { errorResponse, isSameOrigin, json } from '../http'
 import { getSession, userOps } from './auth'
 import { ops, OpError, type Ctx } from './ops'
-import { Store } from './store'
+import { RawJson, Store } from './store'
 
 /** Reads can run without a body; everything else changes data. */
 const READS = new Set([
@@ -49,6 +49,8 @@ export async function rpc(request: Request, env: Env, name: string): Promise<Res
     else return errorResponse(404, `Operación desconocida: ${name}`)
     void READS
     if (ctx.approvalUsed) await env.DB.prepare('UPDATE sessions SET approved_by = NULL, approved_until = NULL WHERE token_hash = ?').bind(session.row.token_hash).run()
+    // Big lists come already in JSON: they go out as they are, without re-serializing.
+    if (result instanceof RawJson) return new Response(`{"result":${result.json}}`, { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } })
     return json({ result: result ?? null })
   } catch (error) {
     if (error instanceof OpError || (error instanceof Error && !/D1_|SQLITE/.test(error.message))) return errorResponse(400, (error as Error).message)

@@ -81,6 +81,20 @@ export async function refreshBootstrap() {
   return boot
 }
 
+/** The server sends the stored products and the stock rows apart; they are joined here. */
+type Catalog = { products: Product[]; stock: [string, 'armenia' | 'quimbaya', number][] }
+const collator = new Intl.Collator('es')
+function catalogFrom({ products: list, stock }: Catalog): Product[] {
+  const byVariant = new Map<string, Record<'armenia' | 'quimbaya', number>>()
+  for (const [variantId, branch, qty] of stock) {
+    const cur = byVariant.get(variantId) ?? { armenia: 0, quimbaya: 0 }
+    cur[branch] = qty
+    byVariant.set(variantId, cur)
+  }
+  for (const p of list) for (const v of p.variants) v.stock = byVariant.get(v.id) ?? { armenia: 0, quimbaya: 0 }
+  return list.sort((a, b) => collator.compare(a.name, b.name))
+}
+
 function rememberProducts(list: Product[]) {
   products = list
   try {
@@ -142,7 +156,7 @@ export const api = new Proxy({} as DemoApi, {
     if (name === 'products')
       return async () => {
         try {
-          const list = await call<Product[]>('products', [])
+          const list = catalogFrom(await call<Catalog>('products', []))
           rememberProducts(list)
           return list
         } catch (error) {
