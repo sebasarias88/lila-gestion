@@ -6,3 +6,4 @@ dist
 .wrangler
 *.tsbuildinfo
 scripts/output
+scripts/seed/out

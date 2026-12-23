@@ -15,7 +15,6 @@ import type {
   InventoryCount,
   MoneyMove,
   InvoicingSettings,
-  KardexEntry,
   Payment,
   PaymentMethod,
   PayrollRun,
@@ -481,7 +480,7 @@ export const ops = {
   },
 
   // ── Catalog ────────────────────────────────────────────────
-  products: (ctx: Ctx) => ctx.store.allProducts(),
+  products: (ctx: Ctx) => ctx.store.catalogRaw(),
   async findByCode(ctx: Ctx, code: string) {
     const row = await ctx.store.db.prepare('SELECT variant_id FROM barcodes WHERE code = ?').bind(code.trim()).first<{ variant_id: string }>()
     return row ? ctx.store.findVariant(row.variant_id) : null
@@ -588,10 +587,10 @@ export const ops = {
     await s.commit()
     return { moved, costs: touched.size }
   },
-  kardex: (ctx: Ctx, variantId: string) => ctx.store.all<KardexEntry>('kardex', { ref: variantId }),
+  kardex: (ctx: Ctx, variantId: string) => ctx.store.allRaw('kardex', { ref: variantId }),
 
   // ── Sales ──────────────────────────────────────────────────
-  sales: (ctx: Ctx) => ctx.store.all<Sale>('sales'),
+  sales: (ctx: Ctx) => ctx.store.allRaw('sales'),
   async createSale(
     ctx: Ctx,
     input: {
@@ -780,7 +779,7 @@ export const ops = {
   },
 
   // ── Quotes ─────────────────────────────────────────────────
-  quotes: (ctx: Ctx) => ctx.store.all<Quote>('quotes'),
+  quotes: (ctx: Ctx) => ctx.store.allRaw('quotes'),
   quote: (ctx: Ctx, id: string) => ctx.store.get<Quote>('quotes', id),
   async createQuote(ctx: Ctx, input: { customerId: string | null; customerName: string; priceList: PriceList; lines: SaleLine[]; validDays: number }) {
     const s = ctx.store
@@ -825,7 +824,7 @@ export const ops = {
   },
 
   // ── Transfers ──────────────────────────────────────────────
-  transfers: (ctx: Ctx) => ctx.store.all<Transfer>('transfers'),
+  transfers: (ctx: Ctx) => ctx.store.allRaw('transfers'),
   async createTransfer(ctx: Ctx, input: { from: BranchId; to: BranchId; lines: { variantId: string; name: string; qty: number }[] }) {
     const s = ctx.store
     if (input.from === input.to) fail('La sede de origen y la de destino son la misma')
@@ -900,7 +899,7 @@ export const ops = {
     await s.commit()
     return supplier
   },
-  purchases: (ctx: Ctx) => ctx.store.all<Purchase>('purchases'),
+  purchases: (ctx: Ctx) => ctx.store.allRaw('purchases'),
   /**
    * Supplier invoice in. The freight is split over the units and added to each unit's cost,
    * so the real cost (and the margin) of every product includes what it cost to bring it.
@@ -990,7 +989,7 @@ export const ops = {
     }
     return pu
   },
-  supplierPayments: (ctx: Ctx) => ctx.store.all<SupplierPayment>('supplier_payments'),
+  supplierPayments: (ctx: Ctx) => ctx.store.allRaw('supplier_payments'),
   /** Comprobante de egreso: pays a supplier from an account, a credit card, or records that a customer paid it directly. */
   async paySupplier(
     ctx: Ctx,
@@ -1008,7 +1007,7 @@ export const ops = {
   },
 
   // ── Money between accounts ─────────────────────────────────
-  moneyMoves: (ctx: Ctx) => ctx.store.all<MoneyMove>('money_moves'),
+  moneyMoves: (ctx: Ctx) => ctx.store.allRaw('money_moves'),
   /**
    * Transfer between accounts, owner's withdrawal, contribution, or credit card payment.
    * Taking money out of a branch register needs the owner (or her PIN).
@@ -1072,7 +1071,7 @@ export const ops = {
     await s.commit()
     return customer
   },
-  creditMovements: (ctx: Ctx) => ctx.store.all<CreditMovement>('credit_movements'),
+  creditMovements: (ctx: Ctx) => ctx.store.allRaw('credit_movements'),
   /** Open invoices of one customer with what each still owes. */
   customerCredit: (ctx: Ctx, customerId: string) => customerInvoices(ctx.store, customerId),
   /**
@@ -1119,7 +1118,7 @@ export const ops = {
   },
 
   // ── Entity receivables (Addi, Sistecrédito) ────────────────
-  receivables: (ctx: Ctx) => ctx.store.all<Receivable>('receivables', { order: 'asc' }),
+  receivables: (ctx: Ctx) => ctx.store.allRaw('receivables', { order: 'asc' }),
   /** The entity paid these sales one by one (no collections crossed). */
   async markReceived(ctx: Ctx, ids: string[]): Promise<Settlement> {
     staffOnly(ctx)
@@ -1129,7 +1128,7 @@ export const ops = {
     const accountId = paymentMethods.find(m => m.id === pending[0].methodId)?.accountId ?? 'bancolombia'
     return ops.settle(ctx, { methodId: pending[0].methodId, receivableIds: pending.map(r => r.id), collectionIds: [], accountId })
   },
-  settlements: (ctx: Ctx) => ctx.store.all<Settlement>('settlements'),
+  settlements: (ctx: Ctx) => ctx.store.allRaw('settlements'),
   /**
    * Crossing with Addi / Sistecrédito: what the entity owes Lila for sales (minus its commission)
    * against the collections Lila received for it at the register. The difference is what one pays the other.
@@ -1178,7 +1177,7 @@ export const ops = {
   },
 
   // ── Expenses ───────────────────────────────────────────────
-  expenses: (ctx: Ctx) => ctx.store.all<Expense>('expenses'),
+  expenses: (ctx: Ctx) => ctx.store.allRaw('expenses'),
   async createExpense(ctx: Ctx, e: Omit<Expense, 'id' | 'at'>) {
     const s = ctx.store
     if (!(e.amount > 0)) fail('El valor debe ser mayor a cero')
@@ -1202,7 +1201,7 @@ export const ops = {
     if (created) await s.commit()
     return sessions
   },
-  collections: (ctx: Ctx) => ctx.store.all<ThirdPartyCollection>('collections'),
+  collections: (ctx: Ctx) => ctx.store.allRaw('collections'),
   async createCollection(ctx: Ctx, c: Omit<ThirdPartyCollection, 'id' | 'at' | 'verified'>) {
     const s = ctx.store
     s.put('collections', { ...c, userId: ctx.user.id, id: uid(), at: now(), verified: false })
@@ -1379,7 +1378,7 @@ export const ops = {
   },
 
   // ── Web orders (lilastore.com.co) ──────────────────────────
-  webOrders: (ctx: Ctx) => ctx.store.all<WebOrder>('web_orders'),
+  webOrders: (ctx: Ctx) => ctx.store.allRaw('web_orders'),
   async confirmWebPayment(ctx: Ctx, id: string) {
     const s = ctx.store
     const o = (await s.get<WebOrder>('web_orders', id)) ?? fail('Pedido no encontrado')
@@ -1465,7 +1464,7 @@ export const ops = {
   },
 
   // ── Inventory counts and promotions ───────────────────────
-  counts: (ctx: Ctx) => ctx.store.all<InventoryCount>('counts'),
+  counts: (ctx: Ctx) => ctx.store.allRaw('counts'),
   async createCount(ctx: Ctx, input: { branch: BranchId; category: string }) {
     const s = ctx.store
     const lines = (await s.allProducts())
@@ -1532,7 +1531,7 @@ export const ops = {
   },
 
   // ── Bank reconciliation ───────────────────────────────────
-  bankLines: (ctx: Ctx) => ctx.store.all<BankLine>('bank_lines'),
+  bankLines: (ctx: Ctx) => ctx.store.allRaw('bank_lines'),
   async matchBankLine(ctx: Ctx, id: string, ref: string) {
     staffOnly(ctx)
     const s = ctx.store
@@ -1727,7 +1726,7 @@ export const ops = {
   // ── Audit ──────────────────────────────────────────────────
   async audit(ctx: Ctx) {
     staffOnly(ctx)
-    return ctx.store.all('audit', { limit: 1500 })
+    return ctx.store.allRaw('audit', { limit: 1500 })
   },
   /** Alerts after a moment, for the owner's bell (polled by the app). */
   async alertsSince(ctx: Ctx, since: string) {
