@@ -45,8 +45,10 @@ export const options = {
   },
 }
 
-const perOp = {}
-const trend = name => (perOp[name] ??= new Trend(`op_${name}`, true))
+// k6 needs every metric declared up front: one timing per operation.
+const OPS = ['products', 'cashSessions', 'createSale', 'sales', 'customers', 'moneyMoves', 'purchases', 'expenses', 'receivables', 'creditMovements', 'collections', 'supplierPayments', 'settlements']
+const perOp = Object.fromEntries(OPS.map(name => [name, new Trend(`op_${name}`, true)]))
+const trend = name => perOp[name]
 
 export function setup() {
   const res = http.post(`${BASE}/api/auth/login`, JSON.stringify({ email: __ENV.EMAIL, password: __ENV.PASSWORD }), {
