@@ -10,9 +10,13 @@ import { Barcode as BarcodeSvg } from '@/components/Barcode'
 import { printPage } from '@/lib/external'
 import type { KardexType, Product, Variant } from '@/lib/types'
 import { ScanButton } from '@/components/CameraScanner'
-import { Badge, Button, Card, Input, Modal, PageHeader, Segmented, SkeletonRows, Stat, Table } from '@/components/ui'
+import { Badge, Button, Card, Input, Modal, PageHeader, Segmented, Select, SkeletonRows, Stat, Table } from '@/components/ui'
 
-type Filter = 'todos' | 'bajo' | 'vencer'
+type Filter = 'todos' | 'bajo' | 'vencer' | 'duplicados'
+type StockFilter = 'todas' | 'armenia' | 'quimbaya' | 'sin'
+
+/** Same text ignoring case, accents and extra spaces: "Shampoo  Aloe" = "shampoo aloe". */
+const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim()
 
 const kardexLabel: Record<KardexType, string> = {
   venta: 'Venta',
@@ -35,16 +39,49 @@ export function InventoryPage() {
   const [labelsOpen, setLabelsOpen] = useState(false)
   const [editing, setEditing] = useState<Product | 'new' | null>(null)
   const [shown, setShown] = useState(150)
+  const [brand, setBrand] = useState<string>('')
+  const [category, setCategory] = useState<string>('')
+  const [stockIn, setStockIn] = useState<StockFilter>('todas')
+
+  const listed = useMemo(() => (products.data ?? []).filter(p => !p.isService).flatMap(p => p.variants.map(v => ({ p, v }))), [products.data])
+  const brands = useMemo(() => [...new Set(listed.map(r => r.p.brand).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es')), [listed])
+  const categories = useMemo(() => [...new Set(listed.map(r => r.p.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es')), [listed])
+
+  /**
+   * Possible duplicates to clean up: a barcode used by more than one variant, or two variants
+   * with the same name (ignoring case and accents). Each one gets the reason to show.
+   */
+  const duplicates = useMemo(() => {
+    const byCode = new Map<string, string[]>()
+    const byName = new Map<string, string[]>()
+    for (const { p, v } of listed) {
+      for (const b of v.barcodes) byCode.set(b, [...(byCode.get(b) ?? []), v.id])
+      const key = norm(variantLabel(p, v.name))
+      byName.set(key, [...(byName.get(key) ?? []), v.id])
+    }
+    const why = new Map<string, { group: string; reason: string }>()
+    for (const [code, ids] of byCode) if (ids.length > 1) for (const id of ids) why.set(id, { group: `c:${code}`, reason: `Código ${code} repetido` })
+    for (const [name, ids] of byName) if (ids.length > 1) for (const id of ids) if (!why.has(id)) why.set(id, { group: `n:${name}`, reason: 'Mismo nombre' })
+    return why
+  }, [listed])
 
   const rows = useMemo(() => {
-    const term = q.trim().toLowerCase()
-    return (products.data ?? [])
-      .filter(p => !p.isService)
-      .flatMap(p => p.variants.map(v => ({ p, v })))
-      .filter(({ p, v }) => !term || `${p.name} ${p.brand} ${v.name} ${v.barcodes.join(' ')}`.toLowerCase().includes(term))
+    const term = norm(q)
+    const out = listed
+      .filter(({ p, v }) => !term || norm(`${p.name} ${p.brand} ${p.category} ${v.name} ${v.barcodes.join(' ')}`).includes(term))
+      .filter(({ p }) => !brand || p.brand === brand)
+      .filter(({ p }) => !category || p.category === category)
+      .filter(({ v }) =>
+        stockIn === 'armenia' ? v.stock.armenia > 0 : stockIn === 'quimbaya' ? v.stock.quimbaya > 0 : stockIn === 'sin' ? v.stock.armenia <= 0 && v.stock.quimbaya <= 0 : true,
+      )
       .filter(({ v }) => (filter === 'bajo' ? v.stock.armenia + v.stock.quimbaya <= v.minStock * 2 || v.stock.armenia < v.minStock || v.stock.quimbaya < v.minStock : true))
       .filter(({ v }) => (filter === 'vencer' ? v.lots.some(l => daysFromNow(l.expiresAt) <= 60) : true))
-  }, [products.data, q, filter])
+      .filter(({ v }) => (filter === 'duplicados' ? duplicates.has(v.id) : true))
+    // Duplicates are shown next to each other.
+    if (filter === 'duplicados') out.sort((a, b) => duplicates.get(a.v.id)!.group.localeCompare(duplicates.get(b.v.id)!.group))
+    return out
+  }, [listed, q, filter, brand, category, stockIn, duplicates])
+  const filtered = !!(q || brand || category || stockIn !== 'todas' || filter !== 'todos')
 
   const all = (products.data ?? []).filter(p => !p.isService).flatMap(p => p.variants)
   const value = all.reduce((a, v) => a + v.cost * (v.stock.armenia + v.stock.quimbaya), 0)
@@ -81,15 +118,60 @@ export function InventoryPage() {
               </Button>
             )}
           </div>
-          <Segmented<Filter>
-            value={filter}
-            onChange={setFilter}
-            options={[
-              { value: 'todos', label: 'Todos' },
-              { value: 'bajo', label: 'Bajo stock' },
-              { value: 'vencer', label: 'Por vencer' },
-            ]}
-          />
+          <div className="flex w-full flex-wrap items-end gap-2">
+            <Select
+              className="w-full sm:w-56"
+              value={brand || '__all'}
+              onChange={v => setBrand(v === '__all' ? '' : v)}
+              options={[{ value: '__all', label: 'Todas las marcas' }, ...brands.map(b => ({ value: b, label: b, hint: `${listed.filter(r => r.p.brand === b).length} referencias` }))]}
+            />
+            <Select
+              className="w-full sm:w-56"
+              value={category || '__all'}
+              onChange={v => setCategory(v === '__all' ? '' : v)}
+              options={[{ value: '__all', label: 'Todas las categorías' }, ...categories.map(c => ({ value: c, label: c }))]}
+            />
+            <Select<StockFilter>
+              className="w-full sm:w-52"
+              value={stockIn}
+              onChange={setStockIn}
+              options={[
+                { value: 'todas', label: 'Con o sin stock' },
+                { value: 'armenia', label: 'Con stock en Armenia' },
+                { value: 'quimbaya', label: 'Con stock en Quimbaya' },
+                { value: 'sin', label: 'Sin stock en ninguna sede' },
+              ]}
+            />
+            <Segmented<Filter>
+              value={filter}
+              onChange={setFilter}
+              options={[
+                { value: 'todos', label: 'Todos' },
+                { value: 'bajo', label: 'Bajo stock' },
+                { value: 'vencer', label: 'Por vencer' },
+                { value: 'duplicados', label: `Duplicados (${duplicates.size})` },
+              ]}
+            />
+            {filtered && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setQ('')
+                  setBrand('')
+                  setCategory('')
+                  setStockIn('todas')
+                  setFilter('todos')
+                }}
+              >
+                Limpiar filtros
+              </Button>
+            )}
+          </div>
+          <div className="w-full text-xs text-ink-soft">
+            {rows.length.toLocaleString('es-CO')} referencias
+            {filter === 'duplicados' && ' · Las que comparten código de barras o tienen el mismo nombre aparecen juntas: edita o quita el código que sobra.'}
+          </div>
         </div>
         {products.isLoading ? (
           <SkeletonRows rows={10} />
@@ -106,6 +188,7 @@ export function InventoryPage() {
                     <div className="text-xs text-ink-soft">
                       {p.brand} · {p.category} · IVA {p.taxRate}%
                     </div>
+                    {filter === 'duplicados' && duplicates.get(v.id) && <Badge tone="warn">{duplicates.get(v.id)!.reason}</Badge>}
                     {activePromo(v) > 0 && (
                       <Badge tone="bad">
                         Promo −{activePromo(v)}% hasta {dateOnly(v.promoUntil!)}
