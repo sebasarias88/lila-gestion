@@ -99,11 +99,13 @@ export function InventoryPage() {
       </div>
       <Card>
         <div className="flex flex-wrap items-center gap-3 border-b border-line p-4">
-          <div className="flex w-full gap-2 sm:w-96">
-            <Input className="flex-1" placeholder="Buscar producto, marca o código…" value={q} onChange={e => setQ(e.target.value)} />
+          <div className="flex min-w-0 flex-1 basis-full gap-2 sm:basis-80">
+            <div className="min-w-0 flex-1">
+              <Input placeholder="Buscar producto, marca, categoría o código de barras…" value={q} onChange={e => setQ(e.target.value)} />
+            </div>
             <ScanButton onCode={setQ} />
           </div>
-          <div className="ml-auto flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2">
             {isOwner && filter === 'vencer' && rows.length > 0 && (
               <Button size="sm" icon={<BadgePercent className="size-4" />} onClick={() => setPromoOpen(true)}>
                 Poner en promoción ({rows.length})
@@ -118,21 +120,21 @@ export function InventoryPage() {
               </Button>
             )}
           </div>
-          <div className="flex w-full flex-wrap items-end gap-2">
+          <div className="flex w-full flex-wrap items-center gap-2">
             <Select
-              className="w-full sm:w-56"
+              className="w-full sm:min-w-48 sm:flex-1"
               value={brand || '__all'}
               onChange={v => setBrand(v === '__all' ? '' : v)}
               options={[{ value: '__all', label: 'Todas las marcas' }, ...brands.map(b => ({ value: b, label: b, hint: `${listed.filter(r => r.p.brand === b).length} referencias` }))]}
             />
             <Select
-              className="w-full sm:w-56"
+              className="w-full sm:min-w-48 sm:flex-1"
               value={category || '__all'}
               onChange={v => setCategory(v === '__all' ? '' : v)}
               options={[{ value: '__all', label: 'Todas las categorías' }, ...categories.map(c => ({ value: c, label: c }))]}
             />
             <Select<StockFilter>
-              className="w-full sm:w-52"
+              className="w-full sm:min-w-48 sm:flex-1"
               value={stockIn}
               onChange={setStockIn}
               options={[
@@ -152,6 +154,12 @@ export function InventoryPage() {
                 { value: 'duplicados', label: `Duplicados (${duplicates.size})` },
               ]}
             />
+          </div>
+          <div className="flex min-h-8 w-full flex-wrap items-center justify-between gap-2 text-xs text-ink-soft">
+            <span>
+              {rows.length.toLocaleString('es-CO')} referencias
+              {filter === 'duplicados' && ' · Las que comparten código de barras o tienen el mismo nombre aparecen juntas: edita o quita el código que sobra.'}
+            </span>
             {filtered && (
               <Button
                 size="sm"
@@ -167,10 +175,6 @@ export function InventoryPage() {
                 Limpiar filtros
               </Button>
             )}
-          </div>
-          <div className="w-full text-xs text-ink-soft">
-            {rows.length.toLocaleString('es-CO')} referencias
-            {filter === 'duplicados' && ' · Las que comparten código de barras o tienen el mismo nombre aparecen juntas: edita o quita el código que sobra.'}
           </div>
         </div>
         {products.isLoading ? (
