@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
-import { CloudOff, Eye, FileSearch, ReceiptText, RefreshCw, Undo2 } from 'lucide-react'
+import { CloudOff, Eye, FileDown, FileSearch, MessageCircle, Printer, ReceiptText, RefreshCw, Undo2 } from 'lucide-react'
 import { api, staticData } from '@/lib/backend'
 import { qk, moneyKeys, useAction, useCustomers, useSales } from '@/lib/queries'
 import { useCurrentUser } from '@/lib/session'
@@ -12,6 +12,7 @@ import { Ticket } from '@/components/Ticket'
 import { QtyInput } from '@/components/QtyInput'
 import { ScanButton } from '@/components/CameraScanner'
 import { accountOptions } from './Suppliers'
+import { openExternal, printPage } from '@/lib/external'
 
 const methodName = (id: string) => staticData.paymentMethods.find(m => m.id === id)?.name ?? id
 
@@ -112,7 +113,10 @@ export function SalesPage() {
                 </td>
                 <td className="px-4 py-3">
                   <div className="flex justify-end gap-1">
-                    <Button size="sm" variant="ghost" icon={<Eye className="size-4" />} onClick={() => setView(s)} />
+                    <Button size="sm" variant="ghost" icon={<Eye className="size-4" />} onClick={() => setView(s)} aria-label="Ver" />
+                    <Button size="sm" variant="ghost" icon={<Printer className="size-4" />} onClick={() => setView(s)} className="whitespace-nowrap">
+                      Imprimir
+                    </Button>
                     <Button size="sm" variant="ghost" icon={<Undo2 className="size-4" />} disabled={s.status === 'anulada'} onClick={() => setRet(s)} className="whitespace-nowrap">
                       Devolver
                     </Button>
@@ -123,7 +127,13 @@ export function SalesPage() {
           </Table>
         )}
       </Card>
-      <Modal open={!!view} onClose={() => setView(null)} title={view?.dianNumber ?? view?.number ?? ''} size="md">
+      <Modal
+        open={!!view}
+        onClose={() => setView(null)}
+        title={view?.dianNumber ?? view?.number ?? ''}
+        size="md"
+        footer={view && <ReprintActions sale={view} phone={customers.data?.find(c => c.id === view.customerId)?.phone} name={customers.data?.find(c => c.id === view.customerId)?.name} />}
+      >
         {view && (
           <div className="space-y-4">
             <div className="rounded-2xl bg-muted p-3">
@@ -168,6 +178,57 @@ export function SalesPage() {
           }}
         />
       )}
+    </>
+  )
+}
+
+/**
+ * A sale done earlier, again on paper: the customer said "no necesito factura" and comes back
+ * for it. Prints the same ticket (with the CUFE and QR of the electronic document) or downloads
+ * the PDF of the electronic invoice from Factus.
+ */
+function ReprintActions({ sale, phone, name }: { sale: Sale; phone?: string; name?: string }) {
+  const [busy, setBusy] = useState(false)
+  const pdf = async () => {
+    setBusy(true)
+    try {
+      const { fileName, base64 } = await api.saleDianPdf(sale.id)
+      const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0))
+      const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }))
+      const a = document.createElement('a')
+      a.href = url
+      a.download = fileName || `${sale.dianNumber ?? sale.number}.pdf`
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(url), 10_000)
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <>
+      {phone && (
+        <Button
+          variant="secondary"
+          icon={<MessageCircle className="size-4" />}
+          onClick={() =>
+            openExternal(
+              `https://wa.me/57${phone}?text=${encodeURIComponent(`Hola ${name ?? ''}, te compartimos tu ${sale.docType === 'pos' ? 'tiquete' : 'factura'} ${sale.dianNumber ?? sale.number} de Lila Store por ${money(sale.total)} 💜`)}`,
+            )
+          }
+        >
+          WhatsApp
+        </Button>
+      )}
+      {sale.dianNumber && sale.dianStatus === 'aceptada' && (
+        <Button variant="secondary" icon={<FileDown className="size-4" />} loading={busy} onClick={pdf}>
+          PDF de la factura
+        </Button>
+      )}
+      <Button icon={<Printer className="size-4" />} onClick={() => printPage()}>
+        Imprimir tirilla
+      </Button>
     </>
   )
 }
