@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
-import { Banknote, FileText, Minus, Pencil, X, PackagePlus, Percent, Plus, ScanBarcode, Search, Trash2, Truck, UserPlus, Vault } from 'lucide-react'
+import { Banknote, FileText, History, Minus, Pencil, X, PackagePlus, Percent, Plus, ScanBarcode, Search, Trash2, Truck, UserPlus, Vault } from 'lucide-react'
 import { api, mode, staticData } from '@/lib/backend'
 import { qk, useAction, useCustomers, useProducts } from '@/lib/queries'
 import { useCart, useCurrentUser } from '@/lib/session'
@@ -13,6 +13,7 @@ import { CustomerForm } from '@/components/CustomerForm'
 import { PinDialog } from '@/components/PinDialog'
 import { ScanButton } from '@/components/CameraScanner'
 import { Checkout } from './pos/Checkout'
+import { RecentSales } from './pos/RecentSales'
 
 export function PosPage() {
   const { user, branch } = useCurrentUser()
@@ -26,6 +27,7 @@ export function PosPage() {
   const [customerOpen, setCustomerOpen] = useState(false)
   const [freightOpen, setFreightOpen] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState(false)
+  const [recentOpen, setRecentOpen] = useState(false)
   const [quoteOpen, setQuoteOpen] = useState(false)
   const [discountFor, setDiscountFor] = useState<string | null>(null)
   const [flash, setFlash] = useState<string | null>(null)
@@ -108,6 +110,9 @@ export function PosPage() {
               />
             </div>
             <ScanButton className="h-12" onCode={c => onScan(c)} label="Cámara" />
+            <Button variant="secondary" icon={<History className="size-4" />} onClick={() => setRecentOpen(true)}>
+              Ventas recientes
+            </Button>
             <Button variant="secondary" icon={<Vault className="size-4" />} onClick={() => setDrawerOpen(true)}>
               Abrir cajón
             </Button>
@@ -305,6 +310,7 @@ export function PosPage() {
       <CustomerForm open={customerOpen} onClose={() => setCustomerOpen(false)} onCreated={c => cart.setCustomer(c.id)} />
       <FreightModal open={freightOpen} onClose={() => setFreightOpen(false)} />
       <DrawerModal open={drawerOpen} onClose={() => setDrawerOpen(false)} />
+      {recentOpen && <RecentSales branch={branch} onClose={() => setRecentOpen(false)} />}
       {discountFor && <DiscountModal variantId={discountFor} label={lines.find(l => l.variantId === discountFor)?.name ?? ''} onClose={() => setDiscountFor(null)} />}
       <QuoteModal open={quoteOpen} onClose={() => setQuoteOpen(false)} lines={lines} customerName={customer?.name ?? ''} />
     </div>
