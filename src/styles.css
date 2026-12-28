@@ -76,12 +76,36 @@ body {
   .print-labels * {
     visibility: visible !important;
   }
+  /*
+   * 80 mm thermal paper prints about 72 mm wide. On paper the receipt uses all of it, with
+   * bigger and bolder text than on screen: thermal printers wash out thin small type.
+   */
   .print-area {
     position: absolute;
     inset: 0 auto auto 0;
-    width: 80mm;
+    width: 72mm !important;
+    margin: 0 !important;
+    padding: 0 1mm 4mm !important;
     box-shadow: none !important;
     page: ticket;
+    font-size: 13px !important;
+    line-height: 1.35 !important;
+    font-weight: 600;
+    color: #000 !important;
+  }
+  .print-area .text-base {
+    font-size: 17px !important;
+  }
+  .print-area .text-sm {
+    font-size: 15px !important;
+  }
+  .print-area .text-\[9px\],
+  .print-area .text-\[10px\] {
+    font-size: 11px !important;
+  }
+  .print-area svg {
+    width: 34mm !important;
+    height: 34mm !important;
   }
   .print-labels {
     position: absolute;
