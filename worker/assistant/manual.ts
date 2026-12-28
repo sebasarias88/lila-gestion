@@ -145,7 +145,8 @@ Pantalla **Clientes y fiados**.
     roles: ALL,
     body: `
 Pantalla **Inventario**: existencias de cada producto y variante en **Armenia** y **Quimbaya**, precios Detal y Distribuidor y vencimientos.
-- Filtros: **Todos**, **Bajo stock** (por debajo del mínimo) y **Por vencer** (60 días o menos).
+- Filtros: **Todas las marcas** (elige una marca, por ejemplo Trendy, y salen todos sus productos y variantes; la lista tiene buscador), **Todas las categorías**, stock por sede (**Con stock en Armenia**, **Con stock en Quimbaya**, **Sin stock en ninguna sede**) y **Todos**, **Bajo stock** (por debajo del mínimo), **Por vencer** (60 días o menos). Se combinan entre sí y con el buscador. **Limpiar filtros** los quita.
+- **Duplicados**: muestra juntos los productos que comparten un código de barras o que tienen exactamente el mismo nombre, con la razón. Sirve para corregirlos: toca **Editar** y quita el código que sobra o une los productos.
 - **+ código**: agrega otro código de barras a una variante (por ejemplo cuando el proveedor cambia el empaque). Un producto puede tener todos los códigos que necesite.
 - **Etiquetas**: imprime etiquetas con el nombre, el precio y el código de barras de los productos de la lista.
 - **Kardex**: todos los movimientos de esa variante (inventario inicial, ventas, compras, traslados, devoluciones, ajustes) con fecha, sede, documento, persona y saldo. Sirve para saber "para dónde se fueron" las unidades.`,
@@ -211,13 +212,16 @@ Pantalla **Compras**. Cada factura del proveedor suma al inventario, recalcula e
   - **Viene cobrado en la factura**: el proveedor lo suma a su factura y se le paga con ella.
   El flete se reparte entre las unidades de la compra y se suma a su costo.
 - **Pago al proveedor**: **De contado** (eliges de qué cuenta, caja o tarjeta se pagó) o **A crédito** (queda por pagar con su fecha de vencimiento según los días de crédito del proveedor).
-- Arriba se ven **Compras registradas**, **IVA descontable**, **Por pagar a proveedores** y **Fletes de compras**.`,
+- Arriba se ven **Compras registradas**, **IVA descontable**, **Por pagar a proveedores** y **Fletes de compras**.
+- **Ver una factura**: toca cualquier compra de la lista. Muestra cada producto con cantidad, costo sin IVA, IVA (% y valor), flete por unidad y costo real, los totales, los pagos que se le hicieron y las correcciones.
+- **Corregir factura** (dueña o contadora): dentro de la factura. Se puede cambiar el número, la fecha de pago, el flete, y en cada producto la cantidad, el costo y el IVA (0%, 5% o 19%), o quitar una línea. Hay que escribir **¿Qué se corrigió?** (queda en la auditoría). El inventario cambia solo por la diferencia, el costo promedio se recalcula y el IVA descontable y la contabilidad se actualizan solos. Lo ya pagado sigue pagado; el total no puede quedar por debajo de lo pagado. La factura queda marcada **Corregida**.
+- **Compras vs Proveedores**: en Compras se registran y revisan las facturas (qué entró al inventario y cuánto IVA). En Proveedores se ve la cuenta de cada proveedor: cuánto se le debe en total, qué está vencido y los pagos (comprobantes de egreso).`,
   },
   {
     title: 'Proveedores',
     roles: BOOKS,
     body: `
-Pantalla **Proveedores**: cuánto se le debe a cada proveedor, qué facturas están pendientes o vencidas y los pagos hechos.
+Pantalla **Proveedores**: cuánto se le debe a cada proveedor, qué facturas están pendientes o vencidas y los pagos hechos. Toca un proveedor para ver sus facturas y toca una factura (**Ver factura**) para abrir su detalle con productos, IVA y pagos, y corregirla si hace falta.
 - **Nuevo proveedor**: nombre o razón social, NIT (sin dígito de verificación), días de crédito (0 = de contado), teléfono, correo, ciudad y cuenta para pagarle.
 - **Registrar pago**: valor del pago, qué facturas paga (toca una para pagarla primero) y **¿De dónde salió el dinero?**: de una cuenta, caja o tarjeta, o **Un cliente le consignó directo** (el dinero nunca entra a las cuentas de Lila, pero baja lo que se le debe al proveedor). Si el cliente pagó así una venta, en **Cobrar** se usa el medio de pago **Consignación directa a proveedor**. Queda el comprobante de egreso.`,
   },
@@ -263,7 +267,7 @@ Pantalla **Nómina electrónica**: los empleados con contrato (salario, auxilio 
     title: 'Reportes',
     roles: BOOKS,
     body: `
-Pantalla **Reportes**: elige **7 días**, **14 días** o **Este mes**. Muestra ventas netas, costo de lo vendido, gastos, utilidad, el IVA del periodo, los fletes de compras, el ranking de **Vendedoras**, los **Mejores clientes** y los que **Dejaron de comprar** (con botón para escribirles por WhatsApp).
+Pantalla **Reportes**: toca el botón del periodo (arriba a la derecha) y elige **7 días**, **14 días**, **Este mes**, **Mes anterior**, **Este año**, cualquiera de los últimos 24 meses o un **Rango de fechas** (desde y hasta → **Ver este rango**). Así se compara, por ejemplo, el mes pasado con este. Muestra ventas netas, costo de lo vendido, gastos, utilidad, el IVA del periodo, los fletes de compras, el ranking de **Vendedoras**, los **Mejores clientes** y los que **Dejaron de comprar** (con botón para escribirles por WhatsApp).
 - **Cartera de clientes por edades**: lo que debe cada cliente hoy, repartido según los días de cada factura (0 a 30, 31 a 60, 61 a 90 y más de 90 días), con el saldo a favor aparte. **Descargar Excel**.
 - Para la contadora: **Ventas con CUFE (Excel)**, **IVA por producto (Excel)** y **Gastos e IVA descontable (Excel)**. **Enviar a la contadora** se los manda por correo.`,
   },
@@ -271,7 +275,7 @@ Pantalla **Reportes**: elige **7 días**, **14 días** o **Este mes**. Muestra v
     title: 'Impuestos (IVA)',
     roles: BOOKS,
     body: `
-Pantalla **Impuestos (IVA)** (menú Dinero). Elige **Mes**, **Bimestre** o **Cuatrimestre** según cómo declare la contadora.
+Pantalla **Impuestos (IVA)** (menú Dinero). Toca el botón del periodo y elige **Este mes**, **Mes anterior**, **Bimestre actual/anterior**, **Cuatrimestre actual/anterior**, cualquier mes o un **Rango de fechas**, según cómo declare la contadora.
 - **IVA generado**: sale de las ventas (menos las devoluciones con nota crédito). Se ve por tarifa (19%, 5%, 0%) y por tipo de documento.
 - **IVA descontable**: sale de las compras de mercancía, los gastos con factura y el IVA de las comisiones de Addi y Sistecrédito. Muestra el proveedor, el NIT y el documento.
 - **Saldo estimado a pagar** = generado − descontable (antes de retenciones; el valor final lo define la contadora).
@@ -281,7 +285,7 @@ Pantalla **Impuestos (IVA)** (menú Dinero). Elige **Mes**, **Bimestre** o **Cua
     title: 'Contabilidad',
     roles: BOOKS,
     body: `
-Pantalla **Contabilidad** (menú Dinero). Cada venta, nota crédito, compra (con su flete), pago a proveedor, gasto, abono de fiado, consignación de Addi/Sistecrédito, recaudo, traslado entre cuentas y retiro crea solo su asiento contable con cuentas del PUC (partida doble). Periodo: **Mes**, **Año** o **Todo**. Pestañas:
+Pantalla **Contabilidad** (menú Dinero). Cada venta, nota crédito, compra (con su flete), pago a proveedor, gasto, abono de fiado, consignación de Addi/Sistecrédito, recaudo, traslado entre cuentas y retiro crea solo su asiento contable con cuentas del PUC (partida doble). Periodo (botón arriba): **Este mes**, **Mes anterior**, **Este año**, **Todo**, cualquier mes o un **Rango de fechas**; el balance general se calcula hasta el final del periodo elegido. Pestañas:
 - **Libro diario**: todos los asientos con cuenta, tercero, débito y crédito.
 - **Balance de prueba**: saldo de cada cuenta; tocar una cuenta abre su auxiliar.
 - **Auxiliar por cuenta**: elige la cuenta y ve cada movimiento con saldo acumulado.

@@ -322,6 +322,8 @@ export type Purchase = {
   /** Kept up to date with every payment. */
   paid?: number
   status?: 'pendiente' | 'parcial' | 'pagada'
+  /** Corrections made after it was entered: who, when, why and the totals before. */
+  edits?: { at: string; userId: string; reason: string; before: { invoiceNumber: string; subtotal: number; tax: number; total: number } }[]
 }
 
 /** Comprobante de egreso: a payment to a supplier and where the money came from. */

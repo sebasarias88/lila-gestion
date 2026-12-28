@@ -989,6 +989,103 @@ export const ops = {
     }
     return pu
   },
+  /**
+   * Corrects a supplier invoice entered with a mistake (number, quantities, costs, IVA, freight
+   * or due date). Stock moves only by the difference, the average cost is recalculated as if
+   * the purchase had been entered right, and the journal and IVA follow by themselves because
+   * they are built from the purchase. What was already paid stays paid.
+   */
+  async updatePurchase(
+    ctx: Ctx,
+    input: {
+      id: string
+      invoiceNumber: string
+      lines: PurchaseLine[]
+      freight?: { amount: number; paidTo: 'proveedor' | 'transportadora'; carrier?: string; accountId?: string }
+      dueDate?: string
+      reason: string
+    },
+  ) {
+    staffOnly(ctx)
+    const s = ctx.store
+    const old = (await s.get<Purchase>('purchases', input.id)) ?? fail('Compra no encontrada')
+    const invoiceNumber = input.invoiceNumber?.trim() || fail('Escribe el número de la factura del proveedor')
+    if (!input.reason?.trim()) fail('Escribe qué se corrigió')
+    if (!input.lines.length) fail('La compra no tiene productos')
+    if (invoiceNumber.toUpperCase() !== old.invoiceNumber.trim().toUpperCase() && old.supplierId) {
+      const dup = (await s.all<Purchase>('purchases', { ref: old.supplierId })).find(p => p.id !== old.id && p.invoiceNumber.trim().toUpperCase() === invoiceNumber.toUpperCase())
+      if (dup) fail(`La factura ${invoiceNumber} de ${old.supplier} ya está ingresada`)
+    }
+    const freight = input.freight && input.freight.amount > 0 ? { ...input.freight, amount: Math.round(input.freight.amount) } : undefined
+    if (freight?.paidTo === 'transportadora' && !freight.accountId) fail('Elige de qué cuenta salió el dinero del flete')
+    const units = input.lines.reduce((a, l) => a + l.qty, 0)
+    if (units <= 0 || input.lines.some(l => !(l.qty > 0) || l.unitCost < 0 || l.taxRate < 0)) fail('Revisa las cantidades, los costos y el IVA')
+    const freightUnit = freight ? freight.amount / units : 0
+    const lines = input.lines.map(l => ({ ...l, freightUnit: Math.round(freightUnit * 100) / 100 }))
+    const subtotal = Math.round(lines.reduce((a, l) => a + l.unitCost * l.qty, 0))
+    const tax = Math.round(lines.reduce((a, l) => a + (l.unitCost * l.qty * l.taxRate) / 100, 0))
+    const total = subtotal + tax + (freight?.paidTo === 'proveedor' ? freight.amount : 0)
+    const paid = old.paid ?? (old.status === 'pagada' || !old.status ? old.total : 0)
+    if (paid > total + 1) fail(`A esta factura ya se le pagaron ${cop(paid)}. El total corregido no puede quedar por debajo de eso.`)
+
+    // Undo the old lines and apply the new ones on the same variant objects.
+    const cache = new Map<string, Awaited<ReturnType<typeof s.findVariant>>>()
+    const variantOf = async (id: string) => {
+      if (!cache.has(id)) cache.set(id, await s.findVariant(id))
+      return cache.get(id)
+    }
+    const delta = new Map<string, number>()
+    for (const l of old.lines) {
+      delta.set(l.variantId, (delta.get(l.variantId) ?? 0) - l.qty)
+      const found = await variantOf(l.variantId)
+      if (!found) continue
+      const landed = l.unitCost + (l.freightUnit ?? 0)
+      const totalQty = Math.max(found.variant.stock.armenia + found.variant.stock.quimbaya, 0)
+      const rest = totalQty - l.qty
+      const back = rest > 0 ? Math.round((found.variant.cost * totalQty - landed * l.qty) / rest) : found.variant.cost
+      if (back > 0) found.variant.cost = back
+      found.variant.stock[old.branch] -= l.qty
+    }
+    for (const l of lines) {
+      delta.set(l.variantId, (delta.get(l.variantId) ?? 0) + l.qty)
+      const found = await variantOf(l.variantId)
+      if (!found) continue
+      const landed = l.unitCost + freightUnit
+      const totalQty = Math.max(found.variant.stock.armenia + found.variant.stock.quimbaya, 0)
+      found.variant.cost = Math.round((found.variant.cost * totalQty + landed * l.qty) / (totalQty + l.qty))
+      found.variant.stock[old.branch] += l.qty
+    }
+    const products = new Map<string, Product>()
+    for (const found of cache.values()) if (found) products.set(found.product.id, found.product)
+    products.forEach(p => s.put('products', p))
+    for (const [variantId, qty] of delta) if (qty !== 0) s.moveStock(variantId, old.branch, qty, 'compra', `${invoiceNumber} (corrección)`, ctx.user.id)
+
+    const pu: Purchase = {
+      ...old,
+      invoiceNumber,
+      lines,
+      subtotal,
+      tax,
+      total,
+      freight,
+      dueDate: input.dueDate || old.dueDate,
+      paid,
+      status: paid >= total ? 'pagada' : paid > 0 ? 'parcial' : 'pendiente',
+      edits: [
+        ...(old.edits ?? []),
+        { at: now(), userId: ctx.user.id, reason: input.reason.trim(), before: { invoiceNumber: old.invoiceNumber, subtotal: old.subtotal, tax: old.tax, total: old.total } },
+      ],
+    }
+    s.put('purchases', pu)
+    s.log(
+      ctx.user.id,
+      old.branch,
+      'Compra corregida',
+      `${old.supplier} · ${old.invoiceNumber}${invoiceNumber !== old.invoiceNumber ? ` → ${invoiceNumber}` : ''} · total ${cop(old.total)} → ${cop(total)} · IVA ${cop(old.tax)} → ${cop(tax)} · ${input.reason.trim()}`,
+    )
+    await s.commit()
+    return pu
+  },
   supplierPayments: (ctx: Ctx) => ctx.store.allRaw('supplier_payments'),
   /** Comprobante de egreso: pays a supplier from an account, a credit card, or records that a customer paid it directly. */
   async paySupplier(
