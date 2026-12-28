@@ -6,6 +6,7 @@ import { qk, moneyKeys, useAction, useCustomers, usePurchases, useSupplierPaymen
 import { dateOnly, daysFromNow, money } from '@/lib/format'
 import type { Purchase, Supplier, SupplierPayment } from '@/lib/types'
 import { Badge, Button, Card, Empty, Input, Modal, MoneyInput, PageHeader, Segmented, Select, Sheet, SkeletonRows, Stat, Table } from '@/components/ui'
+import { PurchaseDetail } from '@/features/purchases/PurchaseDetail'
 
 export const accountName = (id: string | null | undefined) => staticData.accounts.find(a => a.id === id)?.name ?? '—'
 export const accountOptions = (filter?: (a: (typeof staticData.accounts)[number]) => boolean) =>
@@ -197,6 +198,7 @@ function SupplierSheet({ supplier, onClose }: { supplier: Supplier; onClose: () 
   const payments = useSupplierPayments()
   const purchases = usePurchases()
   const [paying, setPaying] = useState(false)
+  const [openId, setOpenId] = useState<string | null>(null)
   const b = map.get(supplier.id)
   const mine = (payments.data ?? []).filter(p => p.supplierId === supplier.id)
   const invoices = (purchases.data ?? []).filter(p => p.supplierId === supplier.id)
@@ -223,7 +225,12 @@ function SupplierSheet({ supplier, onClose }: { supplier: Supplier; onClose: () 
           const owed = owedOf(p)
           const days = p.dueDate ? daysFromNow(p.dueDate) : 0
           return (
-            <div key={p.id} className="flex items-center justify-between rounded-xl border border-line p-3 text-sm">
+            <button
+              type="button"
+              key={p.id}
+              onClick={() => setOpenId(p.id)}
+              className="flex w-full items-center justify-between rounded-xl border border-line p-3 text-left text-sm hover:border-lila-300 hover:bg-lila-50/40 cursor-pointer"
+            >
               <div>
                 <div className="font-bold">{p.invoiceNumber}</div>
                 <div className="text-xs text-ink-soft">
@@ -236,8 +243,9 @@ function SupplierSheet({ supplier, onClose }: { supplier: Supplier; onClose: () 
                 {owed > 0 ? <div className="font-extrabold tabular">{money(owed)}</div> : <Badge tone="ok">Pagada</Badge>}
                 {owed > 0 && days < 0 && <Badge tone="bad">Vencida hace {-days} días</Badge>}
                 {owed > 0 && days >= 0 && p.paid ? <Badge tone="warn">Abonada</Badge> : null}
+                <div className="mt-0.5 text-xs font-bold text-lila-600">Ver factura</div>
               </div>
-            </div>
+            </button>
           )
         })}
       </div>
@@ -249,6 +257,7 @@ function SupplierSheet({ supplier, onClose }: { supplier: Supplier; onClose: () 
         ))}
       </div>
       {paying && <PaySupplierModal supplier={supplier} pending={b?.pending ?? []} onClose={() => setPaying(false)} />}
+      {invoices.find(p => p.id === openId) && <PurchaseDetail purchase={invoices.find(p => p.id === openId)!} onClose={() => setOpenId(null)} />}
     </Sheet>
   )
 }

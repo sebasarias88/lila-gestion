@@ -686,6 +686,37 @@ export const api = {
     save()
     return pu
   },
+  async updatePurchase(input: {
+    id: string
+    invoiceNumber: string
+    lines: PurchaseLine[]
+    freight?: { amount: number; paidTo: 'proveedor' | 'transportadora'; carrier?: string; accountId?: string }
+    dueDate?: string
+    reason: string
+    userId?: string
+  }) {
+    await wait(600)
+    const p = db.purchases.find(x => x.id === input.id)
+    if (!p) throw new Error('Compra no encontrada')
+    if (!input.reason?.trim()) throw new Error('Escribe qué se corrigió')
+    const units = input.lines.reduce((a, l) => a + l.qty, 0)
+    const freightUnit = input.freight?.amount ? input.freight.amount / units : 0
+    const lines = input.lines.map(l => ({ ...l, freightUnit }))
+    const subtotal = lines.reduce((a, l) => a + l.unitCost * l.qty, 0)
+    const tax = Math.round(lines.reduce((a, l) => a + (l.unitCost * l.qty * l.taxRate) / 100, 0))
+    const total = subtotal + tax + (input.freight?.paidTo === 'proveedor' ? input.freight.amount : 0)
+    const paid = p.paid ?? 0
+    if (paid > total + 1) throw new Error('El total corregido no puede quedar por debajo de lo ya pagado')
+    const delta = new Map<string, number>()
+    p.lines.forEach(l => delta.set(l.variantId, (delta.get(l.variantId) ?? 0) - l.qty))
+    lines.forEach(l => delta.set(l.variantId, (delta.get(l.variantId) ?? 0) + l.qty))
+    delta.forEach((qty, variantId) => qty && moveStock(variantId, p.branch, qty, 'compra', `${input.invoiceNumber} (corrección)`, input.userId ?? 'u-diana'))
+    p.edits = [...(p.edits ?? []), { at: now(), userId: input.userId ?? 'u-diana', reason: input.reason, before: { invoiceNumber: p.invoiceNumber, subtotal: p.subtotal, tax: p.tax, total: p.total } }]
+    Object.assign(p, { invoiceNumber: input.invoiceNumber, lines, subtotal, tax, total, freight: input.freight, dueDate: input.dueDate ?? p.dueDate, status: paid >= total ? 'pagada' : paid > 0 ? 'parcial' : 'pendiente' })
+    log(input.userId ?? 'u-diana', p.branch, 'Compra corregida', `${p.supplier} · ${p.invoiceNumber} · ${input.reason}`)
+    save()
+    return p
+  },
   async supplierPayments() {
     await wait()
     return db.supplierPayments.slice().sort((a, b) => b.at.localeCompare(a.at))

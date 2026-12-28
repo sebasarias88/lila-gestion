@@ -11,6 +11,7 @@ import type { BranchId, Product, PurchaseLine, Supplier } from '@/lib/types'
 import { Badge, Button, Card, Empty, Input, Modal, MoneyInput, PageHeader, Segmented, Select, SkeletonRows, Stat, Table } from '@/components/ui'
 import { VariantSearch } from '@/components/VariantSearch'
 import { accountName, accountOptions, owedOf, SupplierModal, useSupplierBalances } from './Suppliers'
+import { PurchaseDetail } from '@/features/purchases/PurchaseDetail'
 
 type Parsed = { supplier: string; supplierNit: string; invoiceNumber: string; lines: (PurchaseLine & { code: string; matched: boolean })[] }
 
@@ -78,6 +79,8 @@ export function PurchasesPage() {
   const products = useProducts()
   const { map } = useSupplierBalances()
   const [draft, setDraft] = useState<Parsed | null>(null)
+  const [openId, setOpenId] = useState<string | null>(null)
+  const opened = (purchases.data ?? []).find(p => p.id === openId)
   const fileRef = useRef<HTMLInputElement>(null)
 
   const load = (xml: string) => {
@@ -96,7 +99,7 @@ export function PurchasesPage() {
     <>
       <PageHeader
         title="Compras a proveedores"
-        subtitle="Cada factura del proveedor suma al inventario, recalcula el costo (con el flete incluido) y queda como deuda hasta que se paga."
+        subtitle="Cada factura del proveedor suma al inventario, recalcula el costo (con el flete incluido) y queda como deuda hasta que se paga. Toca una factura para ver sus productos, el IVA y los pagos, o corregirla."
         actions={
           <>
             <input
@@ -141,13 +144,14 @@ export function PurchasesPage() {
               const due = owedOf(p)
               const days = p.dueDate ? daysFromNow(p.dueDate) : 0
               return (
-                <tr key={p.id}>
+                <tr key={p.id} className="cursor-pointer hover:bg-lila-50/40" onClick={() => setOpenId(p.id)}>
                   <td className="px-4 py-3">
                     <div className="font-bold">{p.supplier}</div>
                     <div className="text-xs text-ink-soft">NIT {p.supplierNit || '—'}</div>
                   </td>
                   <td className="px-4 py-3">
-                    {p.invoiceNumber}
+                    <span className="font-semibold text-lila-700 underline decoration-dotted">{p.invoiceNumber}</span>
+                    {!!p.edits?.length && <Badge tone="warn">Corregida</Badge>}
                     <div className="text-xs text-ink-soft">
                       {p.source === 'xml' ? 'XML' : 'Manual'} · {p.lines.reduce((a, l) => a + l.qty, 0)} unidades
                     </div>
@@ -191,6 +195,7 @@ export function PurchasesPage() {
         )}
       </Card>
       {draft && <PurchaseForm draft={draft} onClose={() => setDraft(null)} />}
+      {opened && <PurchaseDetail purchase={opened} onClose={() => setOpenId(null)} />}
     </>
   )
 }
