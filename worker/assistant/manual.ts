@@ -89,6 +89,7 @@ En la ventana **Cobrar**:
 Pantalla **Ventas**: todas las ventas con su documento DIAN, fecha, cliente, sede, medio de pago, total y estado.
 - Busca por número oficial (ej. SETP990049750), por la referencia interna (LG1) o por el nombre del cliente.
 - Con el ojo ves la factura y, debajo, sus notas crédito con su número oficial, el motivo, quién autorizó y cómo se devolvió el dinero.
+- **Volver a imprimir una venta** (por ejemplo, el cliente dijo que no necesitaba factura y vuelve por ella): lo más rápido es en **Vender** → botón **Ventas recientes** → el ícono de la impresora de esa venta (imprime de una vez). También puedes buscarla aquí, toca **Imprimir** y luego **Imprimir tirilla**. Sale la misma factura o tiquete con su número, CUFE y QR. También está **PDF de la factura** (la factura electrónica de la DIAN, para enviarla) y **WhatsApp** si el cliente tiene celular.
 - Estados: **Aceptada por la DIAN**, **Devolución parcial** (el valor devuelto sale en rojo debajo del total), **Anulada** (se devolvió todo), **Pendiente** (sin internet, se envía sola) o **Rechazada** (avisar a la dueña).`,
   },
   {
