@@ -180,6 +180,19 @@ Pantalla **Pedidos web**: llegan solos los pedidos de la página, con la direcci
 5. Cuando sale el paquete: **Marcar despachado**.`,
   },
   {
+    title: 'Ajuste de inventario',
+    roles: ['owner'],
+    body: `Pantalla **Ajuste de inventario** (menú Inventario, solo la dueña): para dejar el stock bien rápido, por ejemplo al organizar la tienda o cuando llega un pedido.
+- Ajusta la sede elegida arriba (Armenia o Quimbaya).
+- Busca por nombre, marca, categoría, precio o código de barras, o filtra con **Todas las marcas** y **Todas las categorías** (ej.: marca Trendy).
+- **Dejar en (cantidad total)**: escribe cuántas unidades hay en total; lo que se deja vacío no cambia.
+- **Sumar llegada**: escribe cuántas unidades llegaron y se suman a lo que hay. Si escaneas un código y das Enter, suma 1 cada vez.
+- La columna **Queda** muestra cómo quedará (verde si sube, amarillo si baja). **Cambiados** muestra solo lo que tocaste.
+- Abajo escribe el **Motivo** y toca **Guardar ajuste** (máximo 300 productos por vez). Queda en el Kardex como ajuste, en el historial de Conteos con número AJ- y en la auditoría.
+- Lo escrito no se pierde si recargas la página. **Borrar** limpia todo.
+- Si la mercancía llegó con factura del proveedor, regístrala en **Compras** (así queda el costo y el IVA) en vez de ajustarla aquí.`,
+  },
+  {
     title: 'Conteos de inventario',
     roles: STORE,
     body: `

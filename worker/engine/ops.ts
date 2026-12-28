@@ -1609,6 +1609,44 @@ export const ops = {
     s.log(ctx.user.id, c.branch, 'Ajuste de inventario aprobado', c.number, 'warning')
     await s.commit()
   },
+  /**
+   * Quick stock adjustment by the owner: she leaves each product with the quantity she has in
+   * her hands (after a delivery or while organizing). Only the difference moves, it goes to the
+   * Kardex as "ajuste" and the adjustment stays in the counts history.
+   */
+  async adjustStock(ctx: Ctx, input: { branch: BranchId; reason: string; lines: { variantId: string; qty: number }[] }) {
+    ownerOnly(ctx)
+    const s = ctx.store
+    const reason = input.reason?.trim() || fail('Escribe el motivo del ajuste')
+    if (!input.lines.length) fail('No cambiaste ninguna cantidad')
+    if (input.lines.length > 300) fail('Guarda máximo 300 productos por ajuste')
+    const number = `AJ-${String(await s.next('count')).padStart(4, '0')}`
+    const lines: InventoryCount['lines'] = []
+    for (const l of input.lines) {
+      if (!Number.isInteger(l.qty) || l.qty < 0) fail('Las cantidades deben ser números enteros de 0 en adelante')
+      const found = (await s.findVariant(l.variantId)) ?? fail('Producto no encontrado')
+      const expected = found.variant.stock[input.branch]
+      lines.push({ variantId: l.variantId, name: found.variant.name === 'Única' ? found.product.name : `${found.product.name} · ${found.variant.name}`, expected, counted: l.qty })
+      if (l.qty !== expected) s.moveStock(l.variantId, input.branch, l.qty - expected, 'ajuste', `${number} · ${reason}`, ctx.user.id)
+    }
+    const at = now()
+    s.put('counts', {
+      id: uid(),
+      number,
+      branch: input.branch,
+      scope: `Ajuste: ${reason}`,
+      lines,
+      status: 'aplicado',
+      countedBy: ctx.user.id,
+      approvedBy: ctx.user.id,
+      createdAt: at,
+      closedAt: at,
+    } satisfies InventoryCount)
+    const units = lines.reduce((a, l) => a + Math.abs((l.counted ?? 0) - l.expected), 0)
+    s.log(ctx.user.id, input.branch, 'Ajuste de inventario', `${number} · ${lines.length} productos · ${units} unidades de diferencia · ${reason}`, 'warning')
+    await s.commit()
+    return { number, products: lines.length, units }
+  },
   async setPromotion(ctx: Ctx, input: { variantIds: string[]; pct: number; days: number }) {
     ownerOnly(ctx)
     const s = ctx.store

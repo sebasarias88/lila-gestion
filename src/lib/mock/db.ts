@@ -1219,6 +1219,24 @@ export const api = {
     log(input.userId, c.branch, diff ? 'Conteo con diferencias' : 'Conteo cuadrado', `${c.number} · ${diff} unidades de diferencia`, diff ? 'critical' : 'info')
     save()
   },
+  async adjustStock(input: { branch: BranchId; reason: string; lines: { variantId: string; qty: number }[]; userId?: string }) {
+    await wait(600)
+    if (!input.reason?.trim()) throw new Error('Escribe el motivo del ajuste')
+    if (!input.lines.length) throw new Error('No cambiaste ninguna cantidad')
+    const number = `AJ-${String(++db.seq.count).padStart(4, '0')}`
+    const lines = input.lines.map(l => {
+      const p = db.products.find(x => x.variants.some(v => v.id === l.variantId))!
+      const v = p.variants.find(x => x.id === l.variantId)!
+      return { variantId: v.id, name: v.name === 'Única' ? p.name : `${p.name} · ${v.name}`, expected: v.stock[input.branch], counted: l.qty }
+    })
+    lines.forEach(l => l.counted !== l.expected && moveStock(l.variantId, input.branch, l.counted - l.expected, 'ajuste', `${number} · ${input.reason}`, input.userId ?? 'u-diana'))
+    const at = now()
+    db.counts.push({ id: uid(), number, branch: input.branch, scope: `Ajuste: ${input.reason}`, lines, status: 'aplicado', countedBy: input.userId ?? 'u-diana', approvedBy: input.userId ?? 'u-diana', createdAt: at, closedAt: at })
+    const units = lines.reduce((a, l) => a + Math.abs(l.counted - l.expected), 0)
+    log(input.userId ?? 'u-diana', input.branch, 'Ajuste de inventario', `${number} · ${lines.length} productos · ${input.reason}`, 'warning')
+    save()
+    return { number, products: lines.length, units }
+  },
   async approveCount(input: { id: string; ownerId: string }) {
     await wait(600)
     const c = db.counts.find(x => x.id === input.id)
