@@ -127,7 +127,15 @@ export function Select<T extends string>({
   className?: string
 }) {
   const [open, setOpen] = useState(false)
+  const [search, setSearch] = useState('')
   const ref = useRef<HTMLDivElement>(null)
+  // Long lists (brands, suppliers, products) get a search box on top.
+  const searchable = options.length > 10
+  const term = search.trim().toLowerCase()
+  const shown = term ? options.filter(o => `${o.label} ${o.hint ?? ''}`.toLowerCase().includes(term)) : options
+  useEffect(() => {
+    if (!open) setSearch('')
+  }, [open])
   useEffect(() => {
     const onDoc = (e: MouseEvent) => {
       if (!ref.current?.contains(e.target as Node)) setOpen(false)
@@ -149,7 +157,17 @@ export function Select<T extends string>({
       </button>
       {open && (
         <div className="absolute z-30 mt-1 max-h-72 w-full min-w-56 overflow-auto rounded-xl border border-line bg-white p-1 shadow-xl shadow-lila-600/10">
-          {options.map(o => (
+          {searchable && (
+            <input
+              autoFocus
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="Buscar…"
+              className="sticky top-0 mb-1 h-9 w-full rounded-lg border border-line bg-white px-3 text-sm outline-none focus:border-lila-400"
+            />
+          )}
+          {searchable && !shown.length && <div className="px-3 py-2 text-sm text-ink-soft">Sin resultados</div>}
+          {shown.map(o => (
             <button
               type="button"
               key={o.value}
