@@ -10,24 +10,15 @@ import { statements, trialBalance, usePucOverrides, type AccountKey, type Journa
 import { dateOnly, money } from '@/lib/format'
 import { downloadCsv } from '@/lib/csv'
 import { Badge, Button, Card, Input, PageHeader, Segmented, Select, SkeletonRows, Stat, Table, cx } from '@/components/ui'
+import { PeriodPicker, periods, type DateRange, type PeriodPreset } from '@/components/PeriodPicker'
 
 type Tab = 'diario' | 'prueba' | 'auxiliar' | 'estados' | 'puc'
-type Period = 'mes' | 'anio' | 'todo'
-
-function periodRange(p: Period) {
-  const now = new Date()
-  if (p === 'mes')
-    return {
-      from: new Date(now.getFullYear(), now.getMonth(), 1).toISOString(),
-      label: 'Este mes',
-    }
-  if (p === 'anio')
-    return {
-      from: new Date(now.getFullYear(), 0, 1).toISOString(),
-      label: `Año ${now.getFullYear()}`,
-    }
-  return { from: '', label: 'Desde la apertura' }
-}
+const PRESETS: PeriodPreset[] = [
+  { key: 'mes', label: 'Este mes', range: periods.thisMonth },
+  { key: 'ant', label: 'Mes anterior', range: periods.previousMonth },
+  { key: 'anio', label: 'Este año', range: periods.thisYear },
+  { key: 'todo', label: 'Todo', range: periods.all },
+]
 
 const GROUP_NAME: Record<number, string> = {
   1: 'Activo',
@@ -41,14 +32,14 @@ const GROUP_NAME: Record<number, string> = {
 export function AccountingPage() {
   const { loading, journal, puc, hiddenInternal } = useBooks()
   const [tab, setTab] = useState<Tab>('diario')
-  const [period, setPeriod] = useState<Period>('mes')
-  const { from, label } = periodRange(period)
+  const [period, setPeriod] = useState<DateRange>(periods.thisMonth)
+  const { from, to, label } = period
   const [account, setAccount] = useState<AccountKey>('cajaArmenia')
 
   const nameOf = useMemo(() => new Map(puc.map(a => [a.key, a])), [puc])
-  const inPeriod = useMemo(() => journal.filter(e => e.date >= from), [journal, from])
-  // Balance sheet is cumulative (since opening); income statement only the period.
-  const trialAll = useMemo(() => trialBalance(journal, puc), [journal, puc])
+  const inPeriod = useMemo(() => journal.filter(e => e.date >= from && e.date < to), [journal, from, to])
+  // Balance sheet is cumulative (opening up to the end of the period); income statement only the period.
+  const trialAll = useMemo(() => trialBalance(journal.filter(e => e.date < to), puc), [journal, puc, to])
   const trialPeriod = useMemo(() => trialBalance(inPeriod, puc), [inPeriod, puc])
   const balanceSheet = statements(trialAll)
   const income = statements(trialPeriod)
@@ -83,15 +74,7 @@ export function AccountingPage() {
           <div className="flex flex-wrap gap-2">
             <ExportPackageButton />
             <ScopeToggle />
-            <Segmented<Period>
-              value={period}
-              onChange={setPeriod}
-              options={[
-                { value: 'mes', label: 'Mes' },
-                { value: 'anio', label: 'Año' },
-                { value: 'todo', label: 'Todo' },
-              ]}
-            />
+            <PeriodPicker value={period} onChange={setPeriod} presets={PRESETS} />
           </div>
         }
       />

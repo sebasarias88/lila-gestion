@@ -47,6 +47,17 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* Popovers fade and slide in instead of appearing abruptly. */
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+.pop-in {
+  animation: pop-in 0.15s ease-out;
+}
+
 @keyframes shimmer {
   0% {
     background-position: -400px 0;

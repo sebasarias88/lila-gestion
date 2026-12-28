@@ -6,27 +6,21 @@ import { dateOnly, docTypeName, money, taxOf } from '@/lib/format'
 import { downloadCsv } from '@/lib/csv'
 import { staticData } from '@/lib/backend'
 import { Badge, Button, Card, PageHeader, Segmented, SkeletonRows, Stat, Table } from '@/components/ui'
+import { PeriodPicker, periods, type DateRange, type PeriodPreset } from '@/components/PeriodPicker'
 
-type Period = 'mes' | 'bimestre' | 'cuatrimestre'
-
-const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
-
-/** DIAN periods: monthly view, bimonthly (Jan–Feb…) or four-monthly (Jan–Apr…) IVA returns. */
-function range(period: Period) {
-  const now = new Date()
-  const m = now.getMonth()
-  const size = period === 'mes' ? 1 : period === 'bimestre' ? 2 : 4
-  const start = Math.floor(m / size) * size
-  const from = new Date(now.getFullYear(), start, 1)
-  const to = new Date(now.getFullYear(), start + size, 1)
-  const label = size === 1 ? `${MONTHS.at(start)} ${now.getFullYear()}` : `${MONTHS.at(start)} a ${MONTHS.at(start + size - 1)} ${now.getFullYear()}`
-  return { from: from.toISOString(), to: to.toISOString(), label }
-}
+const PRESETS: PeriodPreset[] = [
+  { key: 'mes', label: 'Este mes', range: () => periods.currentBlock(1) },
+  { key: 'mes-ant', label: 'Mes anterior', range: periods.previousMonth },
+  { key: 'bim', label: 'Bimestre actual', range: () => periods.currentBlock(2) },
+  { key: 'bim-ant', label: 'Bimestre anterior', range: () => periods.previousBlock(2) },
+  { key: 'cua', label: 'Cuatrimestre actual', range: () => periods.currentBlock(4) },
+  { key: 'cua-ant', label: 'Cuatrimestre anterior', range: () => periods.previousBlock(4) },
+]
 
 export function TaxesPage() {
   const books = useBooks()
-  const [period, setPeriod] = useState<Period>('bimestre')
-  const { from, to, label } = range(period)
+  const [period, setPeriod] = useState<DateRange>(() => periods.currentBlock(2))
+  const { from, to, label } = period
   const [tab, setTab] = useState<'ventas' | 'compras'>('ventas')
 
   const data = useMemo(() => {
@@ -143,15 +137,7 @@ export function TaxesPage() {
         actions={
           <div className="flex flex-wrap gap-2">
             <ScopeToggle />
-            <Segmented<Period>
-              value={period}
-              onChange={setPeriod}
-              options={[
-                { value: 'mes', label: 'Mes' },
-                { value: 'bimestre', label: 'Bimestre' },
-                { value: 'cuatrimestre', label: 'Cuatrimestre' },
-              ]}
-            />
+            <PeriodPicker value={period} onChange={setPeriod} presets={PRESETS} />
           </div>
         }
       />

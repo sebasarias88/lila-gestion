@@ -6,34 +6,34 @@ import { useCreditMovements, useCustomers, useExpenses, usePurchases, useSales }
 import { AGING_BUCKETS, agingReport } from '@/lib/customerAccounts'
 import { branchName, dateOnly, docTypeName, money, taxOf } from '@/lib/format'
 import { downloadCsv } from '@/lib/csv'
-import { Badge, Button, Card, PageHeader, Segmented, Skeleton, Stat, Table } from '@/components/ui'
+import { Badge, Button, Card, PageHeader, Skeleton, Stat, Table } from '@/components/ui'
+import { PeriodPicker, periods, type DateRange, type PeriodPreset } from '@/components/PeriodPicker'
 
-type Period = '7' | '14' | 'mes'
+const PRESETS: PeriodPreset[] = [
+  { key: '7', label: '7 días', range: () => periods.lastDays(7) },
+  { key: '14', label: '14 días', range: () => periods.lastDays(14) },
+  { key: 'mes', label: 'Este mes', range: periods.thisMonth },
+  { key: 'ant', label: 'Mes anterior', range: periods.previousMonth },
+  { key: 'anio', label: 'Este año', range: periods.thisYear },
+]
 
 export function ReportsPage() {
   const sales = useSales()
   const purchases = usePurchases()
   const expenses = useExpenses()
   const customers = useCustomers()
-  const [period, setPeriod] = useState<Period>('14')
-
-  const from = useMemo(() => {
-    const d = new Date()
-    if (period === 'mes') d.setDate(1)
-    else d.setDate(d.getDate() - Number(period))
-    d.setHours(0, 0, 0, 0)
-    return d.toISOString()
-  }, [period])
+  const [period, setPeriod] = useState<DateRange>(() => periods.lastDays(14))
+  const { from, to } = period
 
   const r = useMemo(() => {
-    const ss = (sales.data ?? []).filter(s => s.createdAt >= from)
+    const ss = (sales.data ?? []).filter(s => s.createdAt >= from && s.createdAt < to)
     const notes = ss.flatMap(s => s.creditNotes)
     const gross = ss.reduce((a, s) => a + s.total, 0)
     const returns = notes.reduce((a, c) => a + c.amount, 0)
     const tax = ss.filter(s => s.status !== 'anulada').reduce((a, s) => a + s.tax, 0)
     const cost = ss.filter(s => s.status !== 'anulada').reduce((a, s) => a + s.cost, 0)
-    const pp = (purchases.data ?? []).filter(p => p.createdAt >= from)
-    const ee = (expenses.data ?? []).filter(e => e.at >= from)
+    const pp = (purchases.data ?? []).filter(p => p.createdAt >= from && p.createdAt < to)
+    const ee = (expenses.data ?? []).filter(e => e.at >= from && e.at < to)
     const taxIn = pp.reduce((a, p) => a + p.tax, 0) + ee.reduce((a, e) => a + e.tax, 0)
     const exp = ee.reduce((a, e) => a + e.amount - e.tax, 0)
     const net = gross - returns
@@ -52,7 +52,7 @@ export function ReportsPage() {
     for (const s of sales.data ?? []) {
       if (!s.customerId) continue
       const c = byCustomer.get(s.customerId) ?? { total: 0, last: '', count: 0 }
-      c.total += s.createdAt >= from ? s.total : 0
+      c.total += s.createdAt >= from && s.createdAt < to ? s.total : 0
       c.count += 1
       if (s.createdAt > c.last) c.last = s.createdAt
       byCustomer.set(s.customerId, c)
@@ -64,7 +64,7 @@ export function ReportsPage() {
       return !info || info.last < limit
     })
     return { ss, gross, returns, net, tax, cost, taxIn, exp, profit, sellers, top, inactive, ee }
-  }, [sales.data, purchases.data, expenses.data, customers.data, from])
+  }, [sales.data, purchases.data, expenses.data, customers.data, from, to])
 
   const customerName = (id: string) => customers.data?.find(c => c.id === id)?.name ?? ''
 
@@ -124,15 +124,7 @@ export function ReportsPage() {
         title="Reportes"
         subtitle="Cómo va el negocio y lo que necesita la contadora, listo para Excel."
         actions={
-          <Segmented<Period>
-            value={period}
-            onChange={setPeriod}
-            options={[
-              { value: '7', label: '7 días' },
-              { value: '14', label: '14 días' },
-              { value: 'mes', label: 'Este mes' },
-            ]}
-          />
+          <PeriodPicker value={period} onChange={setPeriod} presets={PRESETS} />
         }
       />
       <div className="stat-grid grid grid-cols-2 gap-2 sm:gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -237,7 +229,7 @@ export function ReportsPage() {
         </Card>
       </div>
       <AgingReport />
-      <FreightReport from={from} />
+      <FreightReport from={from} to={to} />
     </>
   )
 }
@@ -325,7 +317,7 @@ function AgingReport() {
 }
 
 /** Freight in both directions: what came with supplier purchases and what was charged to or paid for customers, with where the money came from. */
-function FreightReport({ from }: { from: string }) {
+function FreightReport({ from, to }: { from: string; to: string }) {
   const sales = useSales()
   const purchases = usePurchases()
   const expenses = useExpenses()
@@ -333,7 +325,7 @@ function FreightReport({ from }: { from: string }) {
   const rows = useMemo(() => {
     const out: { at: string; kind: string; ref: string; detail: string; amount: number; source: string }[] = []
     for (const p of purchases.data ?? [])
-      if (p.freight && p.createdAt >= from)
+      if (p.freight && p.createdAt >= from && p.createdAt < to)
         out.push({
           at: p.createdAt,
           kind: 'Compra a proveedor',
@@ -350,13 +342,13 @@ function FreightReport({ from }: { from: string }) {
         })
     for (const s of sales.data ?? [])
       for (const l of s.lines)
-        if (l.variantId === 'p-fletes-v1' && s.createdAt >= from)
+        if (l.variantId === 'p-fletes-v1' && s.createdAt >= from && s.createdAt < to)
           out.push({ at: s.createdAt, kind: 'Cobrado al cliente', ref: s.number, detail: l.note || 'Fletes y domicilios', amount: l.unitPrice * l.qty, source: 'En la venta' })
     for (const e of expenses.data ?? [])
-      if (e.category === 'Fletes' && e.at >= from)
+      if (e.category === 'Fletes' && e.at >= from && e.at < to)
         out.push({ at: e.at, kind: 'Envío pagado por Lila', ref: e.saleRef ?? '', detail: e.description, amount: -e.amount, source: accountName(e.accountId) })
     return out.sort((a, b) => b.at.localeCompare(a.at))
-  }, [sales.data, purchases.data, expenses.data, from])
+  }, [sales.data, purchases.data, expenses.data, from, to])
   const sum = (k: string) => rows.filter(r => r.kind === k).reduce((a, r) => a + Math.abs(r.amount), 0)
   return (
     <Card className="mt-6">
