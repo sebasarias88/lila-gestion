@@ -5,6 +5,7 @@ import {
   Building2,
   Coins,
   ClipboardList,
+  SlidersHorizontal,
   DatabaseZap,
   FileSpreadsheet,
   Globe,
@@ -65,6 +66,7 @@ const nav: NavGroup[] = [
     items: [
       { to: '/inventario', label: 'Inventario', icon: <Boxes className="size-5" /> },
       { to: '/traslados', label: 'Traslados', icon: <ArrowLeftRight className="size-5" />, roles: ['owner', 'seller'] },
+      { to: '/ajuste-inventario', label: 'Ajuste de inventario', icon: <SlidersHorizontal className="size-5" />, roles: ['owner'] },
       { to: '/conteos', label: 'Conteos', icon: <ClipboardList className="size-5" />, roles: ['owner', 'seller'] },
       { to: '/compras', label: 'Compras', icon: <Truck className="size-5" />, roles: ['owner', 'accountant'] },
       { to: '/proveedores', label: 'Proveedores', icon: <Building2 className="size-5" />, roles: ['owner', 'accountant'] },

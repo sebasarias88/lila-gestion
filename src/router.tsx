@@ -18,6 +18,7 @@ import { AuditPage } from './pages/Audit'
 import { SettingsPage } from './pages/Settings'
 import { WebOrdersPage } from './pages/WebOrders'
 import { CountsPage } from './pages/Counts'
+import { StockAdjustPage } from './pages/StockAdjust'
 import { ReportsPage } from './pages/Reports'
 import { TaxesPage } from './pages/Taxes'
 import { AccountingPage } from './pages/Accounting'
@@ -93,6 +94,7 @@ const routeTree = rootRoute.addChildren([
     page('/configuracion', SettingsPage, O),
     page('/pedidos-web', WebOrdersPage, OS),
     page('/conteos', CountsPage, OS),
+    page('/ajuste-inventario', StockAdjustPage, O),
     page('/reportes', ReportsPage, OA),
     page('/impuestos', TaxesPage, OA),
     page('/contabilidad', AccountingPage, OA),
