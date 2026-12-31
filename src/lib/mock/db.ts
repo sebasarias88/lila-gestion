@@ -919,6 +919,15 @@ export const api = {
     save()
   },
   /** Blind count, then the owner's withdrawal and the base for the next day. */
+  async setOpeningCash(input: { sessionId: string; amount: number; reason: string; userId?: string }) {
+    await wait(400)
+    const s = db.cashSessions.find(x => x.id === input.sessionId)
+    if (!s || s.closedAt) throw new Error('Caja no encontrada')
+    s.openingEdits = [...(s.openingEdits ?? []), { at: now(), userId: input.userId ?? 'u-diana', from: s.openingCash, to: Math.round(input.amount), reason: input.reason || 'Conteo al abrir la caja' }]
+    s.openingCash = Math.round(input.amount)
+    log(input.userId ?? 'u-diana', s.branch, 'Base de caja corregida', input.reason)
+    save()
+  },
   async closeCash(input: {
     sessionId: string
     counted: number

@@ -399,6 +399,8 @@ export type CashSession = {
   /** Left in the drawer for the next day. */
   leftInDrawer?: number
   note?: string
+  /** Corrections of the opening cash: who, when, from what to what and why. */
+  openingEdits?: { at: string; userId: string; from: number; to: number; reason: string }[]
   /** The full summary as it was at the close, so the history never changes. */
   summary?: CashSummaryData
 }

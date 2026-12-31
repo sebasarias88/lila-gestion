@@ -1333,6 +1333,35 @@ export const ops = {
     s.log(ctx.user.id, null, 'Recaudos entregados', `${ids.length} recaudos cruzados con el reporte de la entidad y entregados`)
     await s.commit()
   },
+  /**
+   * Corrects the cash the register started with (the base), counted at the start of the day.
+   * The owner can do it at any moment; a seller only in her own branch and before the first
+   * sale or cash movement of the shift, so it can't be used to cover a difference later.
+   */
+  async setOpeningCash(ctx: Ctx, input: { sessionId: string; amount: number; reason: string }) {
+    const s = ctx.store
+    const session = (await s.get<CashSession>('cash_sessions', input.sessionId)) ?? fail('Caja no encontrada')
+    if (session.closedAt) fail('Esta caja ya se cerró')
+    const amount = Math.round(Number(input.amount))
+    if (!Number.isFinite(amount) || amount < 0) fail('Escribe un valor válido')
+    if (ctx.user.role === 'accountant') fail('Solo la dueña o la vendedora de la sede pueden corregir la base')
+    if (ctx.user.role === 'seller') {
+      if (ctx.user.branch !== session.branch) fail('Solo puedes corregir la base de la caja de tu sede')
+      const used = await s.db
+        .prepare('SELECT (SELECT COUNT(*) FROM sales WHERE branch = ? AND at >= ?) + (SELECT COUNT(*) FROM money_moves WHERE at >= ? AND (json_extract(data, \'$.from\') = ? OR json_extract(data, \'$.to\') = ?)) AS n')
+        .bind(session.branch, session.openedAt, session.openedAt, `caja-${session.branch}`, `caja-${session.branch}`)
+        .first<{ n: number }>()
+      if ((used?.n ?? 0) > 0) fail('La base solo se puede corregir antes de la primera venta del turno. Pídele a la dueña que la corrija.')
+    }
+    const reason = input.reason?.trim() || 'Conteo al abrir la caja'
+    s.put('cash_sessions', {
+      ...session,
+      openingCash: amount,
+      openingEdits: [...(session.openingEdits ?? []), { at: now(), userId: ctx.user.id, from: session.openingCash, to: amount, reason }],
+    } satisfies CashSession)
+    s.log(ctx.user.id, session.branch, 'Base de caja corregida', `${cop(session.openingCash)} → ${cop(amount)} · ${reason}`, 'warning')
+    await s.commit()
+  },
   async openDrawer(ctx: Ctx, input: { branch: BranchId; reason: string }) {
     const s = ctx.store
     s.put('drawer_openings', { id: uid(), at: now(), userId: ctx.user.id, branch: input.branch, reason: input.reason, saleId: null } satisfies DrawerOpening)

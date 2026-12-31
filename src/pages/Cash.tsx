@@ -25,6 +25,7 @@ export function CashPage() {
   const [collecting, setCollecting] = useState(false)
   const [withdrawing, setWithdrawing] = useState(false)
   const [detail, setDetail] = useState<CashSession | null>(null)
+  const [editingBase, setEditingBase] = useState(false)
   const history = (sessions.data ?? []).filter(s => s.closedAt && (canSeeAll || s.branch === branch))
   const d = summary.data
 
@@ -60,6 +61,17 @@ export function CashPage() {
             <div className="mt-1 font-bold">
               {userName(d.session.openedBy)} · {dateTime(d.session.openedAt)}
             </div>
+            <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-line p-3">
+              <div>
+                <div className="text-xs font-bold uppercase text-ink-soft">Base con la que abrió</div>
+                <div className="text-lg font-black tabular">{money(d.session.openingCash)}</div>
+              </div>
+              {user?.role !== 'accountant' && (
+                <Button size="sm" variant="secondary" onClick={() => setEditingBase(true)}>
+                  Corregir base
+                </Button>
+              )}
+            </div>
             <div className="mt-4 text-xs font-bold uppercase text-ink-soft">Ventas del turno</div>
             <div className="text-3xl font-black tabular">{money(d.salesTotal)}</div>
             <div className="text-sm text-ink-soft">{d.salesCount} ventas</div>
@@ -76,6 +88,7 @@ export function CashPage() {
             </div>
           </Card>
 
+          {editingBase && <OpeningCashModal session={d.session} onClose={() => setEditingBase(false)} />}
           <Card className="p-5">
             <Section title="Abonos de créditos" total={d.abonosTotal}>
               {d.abonos.map(a => (
@@ -604,6 +617,54 @@ function CollectionModal({ onClose }: { onClose: () => void }) {
         <Input label="Nombre de quien paga" value={name} onChange={e => setName(e.target.value)} autoFocus />
         <Input label="Cédula" inputMode="numeric" value={doc} onChange={e => setDoc(e.target.value.replace(/\D/g, ''))} />
         <MoneyInput label="Valor recibido" value={amount} onChange={setAmount} />
+      </div>
+    </Modal>
+  )
+}
+
+/**
+ * The cash counted in the drawer at the start of the day. The seller fixes it before the first
+ * sale; after that only the owner can (the server checks it too).
+ */
+function OpeningCashModal({ session, onClose }: { session: CashSession; onClose: () => void }) {
+  const { user } = useCurrentUser()
+  const [amount, setAmount] = useState(session.openingCash)
+  const [reason, setReason] = useState('')
+  const save = useAction(api.setOpeningCash, [...moneyKeys, qk.audit])
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Base de la caja ${branchName[session.branch]}`}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button
+            loading={save.isPending}
+            onClick={async () => {
+              try {
+                await save.mutateAsync({ sessionId: session.id, amount, reason, userId: user?.id })
+                toast.success('Base corregida')
+                onClose()
+              } catch (e) {
+                toast.error((e as Error).message)
+              }
+            }}
+          >
+            Guardar base
+          </Button>
+        </>
+      }
+    >
+      <p className="mb-3 text-sm text-ink-soft">
+        Cuenta el efectivo que hay en el cajón al empezar el día y escríbelo aquí. {user?.role === 'seller' ? 'Solo se puede corregir antes de la primera venta del turno.' : ''} Queda registrado en la
+        auditoría.
+      </p>
+      <div className="space-y-3">
+        <MoneyInput label="Efectivo en el cajón al abrir" value={amount} onChange={setAmount} hint={`Antes: ${money(session.openingCash)}`} />
+        <Input label="Motivo (opcional)" value={reason} onChange={e => setReason(e.target.value)} placeholder="Ej.: conteo al abrir" />
       </div>
     </Modal>
   )
