@@ -611,9 +611,91 @@ function FactusCard({ onSave }: { onSave: (patch: Partial<typeof staticData.invo
               )}
             </div>
           )}
+          <PayrollRangePicker onSave={onSave} />
         </>
       )}
     </Card>
+  )
+}
+
+type PayrollRange = { id: number | string; prefix: string; current?: number; document?: string }
+
+/** Range for the electronic payroll: Lila chooses the prefix, no DIAN resolution is needed. */
+function PayrollRangePicker({ onSave }: { onSave: (patch: Partial<typeof staticData.invoicing>) => Promise<void> }) {
+  const inv = staticData.invoicing
+  const [ranges, setRanges] = useState<PayrollRange[] | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [creating, setCreating] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [picked, setPicked] = useState<string | null>(inv.factusPayrollRangeId ? String(inv.factusPayrollRangeId) : null)
+  const [prefix, setPrefix] = useState('NE')
+  const load = async () => {
+    setLoading(true)
+    try {
+      setRanges((await api.factusPayrollRanges()) as PayrollRange[])
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setLoading(false)
+    }
+  }
+  return (
+    <div className="space-y-2 border-t border-line pt-3">
+      <div className="font-bold">Nómina electrónica</div>
+      <Button size="sm" variant="secondary" loading={loading} onClick={load}>
+        Traer rangos de nómina de Factus
+      </Button>
+      {ranges && !ranges.length && (
+        <div className="flex flex-wrap items-end gap-2">
+          <p className="w-full text-sm text-warn">No hay rango de nómina. Créalo con un prefijo (no necesita resolución de la DIAN).</p>
+          <Input label="Prefijo" value={prefix} onChange={e => setPrefix(e.target.value.toUpperCase().slice(0, 4))} className="w-28" />
+          <Button
+            size="sm"
+            loading={creating}
+            onClick={async () => {
+              setCreating(true)
+              try {
+                await api.createFactusPayrollRange(prefix)
+                toast.success('Rango de nómina creado')
+                await load()
+              } catch (e) {
+                toast.error((e as Error).message)
+              } finally {
+                setCreating(false)
+              }
+            }}
+          >
+            Crear rango de nómina
+          </Button>
+        </div>
+      )}
+      {!!ranges?.length && (
+        <div className="flex flex-wrap items-end gap-2">
+          <Select
+            label="Rango para la nómina"
+            className="min-w-56"
+            value={picked}
+            onChange={setPicked}
+            options={ranges.map(r => ({ value: String(r.id), label: r.prefix || '(sin prefijo)', hint: r.current ? `va en ${r.current}` : undefined }))}
+            placeholder="El único activo"
+          />
+          <Button
+            size="sm"
+            loading={saving}
+            onClick={async () => {
+              setSaving(true)
+              try {
+                await onSave({ factusPayrollRangeId: picked ?? undefined })
+              } finally {
+                setSaving(false)
+              }
+            }}
+          >
+            Guardar rango de nómina
+          </Button>
+        </div>
+      )}
+    </div>
   )
 }
 

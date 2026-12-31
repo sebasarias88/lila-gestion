@@ -191,6 +191,44 @@ function EmployeeModal({ initial, onClose }: { initial: Employee | null; onClose
           onChange={x => setE({ ...e, transportAid: num(x.target.value) })}
         />
         <Input label="Fecha de ingreso" type="date" value={e.startDate.slice(0, 10)} onChange={x => setE({ ...e, startDate: x.target.value })} />
+        <Input label="Dirección de residencia" value={e.address ?? ''} onChange={x => setE({ ...e, address: x.target.value })} placeholder="Para la nómina electrónica" />
+        <Select
+          label="Tipo de contrato"
+          value={e.contractType ?? '2'}
+          onChange={v => setE({ ...e, contractType: v as Employee['contractType'] })}
+          options={[
+            { value: '2', label: 'Término indefinido' },
+            { value: '1', label: 'Término fijo' },
+            { value: '3', label: 'Obra o labor' },
+            { value: '4', label: 'Aprendizaje' },
+            { value: '5', label: 'Prácticas o pasantías' },
+          ]}
+        />
+        <Select
+          label="Cómo se le paga"
+          value={e.payMethod ?? 'efectivo'}
+          onChange={v => setE({ ...e, payMethod: v as Employee['payMethod'] })}
+          options={[
+            { value: 'efectivo', label: 'Efectivo' },
+            { value: 'transferencia', label: 'Transferencia a su cuenta' },
+          ]}
+        />
+        {e.payMethod === 'transferencia' && (
+          <>
+            <Input label="Banco o billetera" value={e.bankName ?? ''} onChange={x => setE({ ...e, bankName: x.target.value })} placeholder="Ej.: Bancolombia, Nequi" />
+            <Select
+              label="Tipo de cuenta"
+              value={e.accountType ?? '2'}
+              onChange={v => setE({ ...e, accountType: v as Employee['accountType'] })}
+              options={[
+                { value: '2', label: 'Ahorros' },
+                { value: '3', label: 'Corriente' },
+                { value: '1', label: 'Nómina' },
+              ]}
+            />
+            <Input label="Número de cuenta" inputMode="numeric" value={e.accountNumber ?? ''} onChange={x => setE({ ...e, accountNumber: x.target.value.replace(/\D/g, '') })} />
+          </>
+        )}
         <div>
           <div className="mb-1 text-sm font-bold">Sede</div>
           <Segmented<BranchId>

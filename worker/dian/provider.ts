@@ -1,6 +1,6 @@
 import type { CreditNote, Customer, Employee, InvoicingSettings, PaymentMethod, PayrollRun, Sale } from '../../src/lib/types'
 import type { Env } from '../env'
-import { factusConfigured, sendBill, sendCreditNote } from './factus'
+import { factusConfigured, sendBill, sendCreditNote, sendPayroll } from './factus'
 
 export type DianAnswer = {
   status: 'aceptada' | 'rechazada' | 'pendiente'
@@ -41,10 +41,13 @@ export async function sendCreditNoteToDian(env: Env, settings: InvoicingSettings
 
 /**
  * Electronic payroll document of one employee for one month (it gets a CUNE).
- * Factus sells payroll as its own package; it is connected once Lila buys it.
+ * Sent to Factus with the payroll range chosen in Configuración.
  */
-export async function sendPayrollToDian(env: Env, _settings: InvoicingSettings, run: PayrollRun, employee: Employee): Promise<DianAnswer> {
-  if (env.DIAN_MODE === 'live') return { status: 'pendiente', message: 'Nómina electrónica: falta activar el paquete de nómina de Factus' }
+export async function sendPayrollToDian(env: Env, settings: InvoicingSettings, run: PayrollRun, employee: Employee): Promise<DianAnswer> {
+  if (env.DIAN_MODE === 'live') {
+    if (!factusConfigured(env)) return notConnected()
+    return sendPayroll(env, run, employee, settings)
+  }
   return { status: 'aceptada', cufe: await testHash(`${run.period}|${employee.docNumber}|${run.neto}|PRUEBA`) }
 }
 
