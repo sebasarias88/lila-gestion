@@ -408,11 +408,12 @@ function StockImport() {
     let costs = 0
     try {
       const lines = plan.lines.map(l => ({ variantId: l.variantId, branch: l.branch, qty: l.qty, ...(withCost && l.cost ? { cost: l.cost } : {}) }))
-      for (let i = 0; i < lines.length; i += 250) {
-        const r = await api.loadStock(lines.slice(i, i + 250))
+      const step = 120
+      for (let i = 0; i < lines.length; i += step) {
+        const r = await api.loadStock(lines.slice(i, i + step))
         moved += r.moved
         costs += r.costs
-        setProgress(Math.min(100, Math.round(((i + 250) / lines.length) * 100)))
+        setProgress(Math.min(100, Math.round(((i + step) / lines.length) * 100)))
       }
       await qc.invalidateQueries({ queryKey: qk.products })
       setDone({ moved, costs })
