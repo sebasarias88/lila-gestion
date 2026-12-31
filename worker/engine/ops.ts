@@ -560,6 +560,7 @@ export const ops = {
         .all<{ variant_id: string; branch: BranchId; qty: number }>()
       for (const r of rows.results) current.set(`${r.variant_id}|${r.branch}`, r.qty)
     }
+    await s.preloadVariants(ids)
     const touched = new Map<string, Product>()
     let moved = 0
     for (const l of lines) {

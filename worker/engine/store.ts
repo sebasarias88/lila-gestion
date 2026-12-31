@@ -147,6 +147,42 @@ export class Store {
    * One variant with its product and live stock. Reads only that product, not the whole
    * catalog: a sale with 3 lines reads 3 products instead of 1,700.
    */
+  /**
+   * Loads the products of many variants with a few scans instead of one per variant (a bulk
+   * stock load sends hundreds of variants per request). Afterwards findVariant reads them from memory.
+   */
+  async preloadVariants(variantIds: string[]) {
+    const known = new Set<string>()
+    for (const p of this.loaded.values()) for (const v of p.variants) known.add(v.id)
+    const missing = [...new Set(variantIds)].filter(id => !known.has(id))
+    const fresh: Product[] = []
+    for (let i = 0; i < missing.length; i += 40) {
+      const part = missing.slice(i, i + 40)
+      const { results } = await this.db
+        .prepare(`SELECT data FROM products WHERE ${part.map(() => 'instr(data, ?) > 0').join(' OR ')}`)
+        .bind(...part.map(id => `"id":"${id}"`))
+        .all<{ data: string }>()
+      for (const r of results) {
+        const p = JSON.parse(r.data) as Product
+        if (!this.loaded.has(p.id)) {
+          this.loaded.set(p.id, p)
+          fresh.push(p)
+        }
+      }
+    }
+    const ids = fresh.flatMap(p => p.variants.map(v => v.id))
+    const stock = new Map<string, Record<BranchId, number>>()
+    for (let i = 0; i < ids.length; i += 90) {
+      const part = ids.slice(i, i + 90)
+      const { results } = await this.db
+        .prepare(`SELECT variant_id, branch, qty FROM stock WHERE variant_id IN (${part.map(() => '?').join(',')})`)
+        .bind(...part)
+        .all<{ variant_id: string; branch: BranchId; qty: number }>()
+      for (const s of results) stock.set(s.variant_id, { ...(stock.get(s.variant_id) ?? { armenia: 0, quimbaya: 0 }), [s.branch]: s.qty })
+    }
+    for (const p of fresh) for (const v of p.variants) v.stock = stock.get(v.id) ?? { armenia: 0, quimbaya: 0 }
+  }
+
   async findVariant(variantId: string) {
     const pick = (p: Product) => {
       const v = p.variants.find(x => x.id === variantId)
