@@ -29,10 +29,11 @@
     },
   ],
   "vars": {
-    // "live" sends every document to Factus. While FACTUS_BASE_URL is the sandbox, nothing reaches the
-    // real DIAN; on go-live it changes to Factus production together with the production secrets.
+    // "live" sends every document to Factus. Production since 1 Jan 2027: every sale is a real
+    // electronic invoice before the DIAN. For tests use the sandbox (https://api-sandbox.factus.com.co)
+    // together with the sandbox secrets.
     "DIAN_MODE": "live",
-    "FACTUS_BASE_URL": "https://api-sandbox.factus.com.co",
+    "FACTUS_BASE_URL": "https://api.factus.com.co",
   },
   // Secrets (pnpm exec wrangler secret put NAME): FACTUS_CLIENT_ID, FACTUS_CLIENT_SECRET,
   // FACTUS_USERNAME, FACTUS_PASSWORD, WEB_ORDERS_SECRET, and optionally TELEGRAM_BOT_TOKEN.
