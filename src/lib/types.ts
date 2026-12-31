@@ -468,6 +468,8 @@ export type InvoicingSettings = {
   /** Factus numbering ranges used for invoices and credit notes (only needed when several are active). */
   factusRangeId?: number
   factusCreditNoteRangeId?: number
+  /** Factus numbering range for the electronic payroll (prefix chosen by Lila, no DIAN resolution needed). */
+  factusPayrollRangeId?: number | string
   /** Prefix authorized for contingency invoices (when the store has no internet). */
   contingencyPrefix?: string
   /** WhatsApp message sent with a quote. {cliente}, {numero}, {total}, {vigencia}, {productos}, {tienda} are replaced. */
@@ -552,6 +554,13 @@ export type Employee = {
   salary: number
   transportAid: number
   startDate: string
+  /** Electronic payroll data: where the employee lives, the contract and how the salary is paid. */
+  address?: string
+  contractType?: '1' | '2' | '3' | '4' | '5'
+  payMethod?: 'efectivo' | 'transferencia'
+  bankName?: string
+  accountType?: '1' | '2' | '3'
+  accountNumber?: string
 }
 
 export type PayrollRun = {

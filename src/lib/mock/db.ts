@@ -1043,6 +1043,12 @@ export const api = {
   async factusStatus() {
     return { mode: 'simulated' as 'simulated' | 'live', configured: false, environment: null as 'pruebas' | 'produccion' | null }
   },
+  async factusPayrollRanges(): Promise<unknown[]> {
+    throw new Error('En el demo no hay conexión con Factus')
+  },
+  async createFactusPayrollRange(_prefix: string): Promise<unknown> {
+    throw new Error('En el demo no hay conexión con Factus')
+  },
   async factusRanges(): Promise<unknown[]> {
     throw new Error('En el demo no hay conexión con Factus')
   },

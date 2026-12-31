@@ -5,7 +5,7 @@
  * Docs: https://developers.factus.com.co — OAuth2 password grant, tokens last 1 hour,
  * 80 requests per minute, `reference_code` makes every call idempotent.
  */
-import type { CreditNote, Customer, InvoicingSettings, PaymentMethod, Sale, SaleLine } from '../../src/lib/types'
+import type { CreditNote, Customer, Employee, InvoicingSettings, PaymentMethod, PayrollRun, Sale, SaleLine } from '../../src/lib/types'
 import type { Env } from '../env'
 
 export type FactusAnswer = {
@@ -299,4 +299,92 @@ export async function billPdf(env: Env, number: string): Promise<{ fileName: str
   const j = await factusFetch<{ data?: { file_name?: string; pdf_base_64_encoded?: string } }>(env, `/v2/bills/${encodeURIComponent(number)}/download-pdf`)
   if (!j.data?.pdf_base_64_encoded) throw new Error('Factus no devolvió el PDF')
   return { fileName: j.data.file_name ?? `${number}.pdf`, base64: j.data.pdf_base_64_encoded }
+}
+
+// ── Electronic payroll (documento soporte de nómina electrónica) ─────────────────────────
+export type FactusPayrollRange = { id: number | string; document?: string; prefix: string; current?: number; resolution_number?: string | null; is_active?: boolean | number }
+
+const listOf = <T>(j: { data?: T[] | { data?: T[] } }) => (Array.isArray(j.data) ? j.data : (j.data?.data ?? []))
+
+export async function payrollRanges(env: Env): Promise<FactusPayrollRange[]> {
+  return listOf(await factusFetch<{ data?: FactusPayrollRange[] | { data?: FactusPayrollRange[] } }>(env, '/v2/numbering-ranges/payrolls?filter[is_enabled]=true&page=1'))
+}
+
+/** Payroll ranges need no DIAN resolution: Lila picks the prefix (document 26 = nómina electrónica). */
+export async function createPayrollRange(env: Env, prefix: string): Promise<FactusPayrollRange> {
+  const j = await factusFetch<{ data?: FactusPayrollRange }>(env, '/v2/numbering-ranges/payrolls', { method: 'POST', body: JSON.stringify({ document: '26', prefix, current: '1' }) })
+  return j.data as FactusPayrollRange
+}
+
+/** Armenia and Quimbaya (Quindío), DANE codes. */
+const MUNICIPALITY: Record<string, string> = { armenia: '63001', quimbaya: '63594' }
+const ID_CODE: Record<string, string> = { CC: '13', CE: '22', PP: '41' }
+
+/** "Ana María Gómez Ospina" → first name, other names, first and second surname. */
+export function splitName(full: string) {
+  const p = full.trim().split(/\s+/)
+  if (p.length >= 4) return { first_name: p[0], other_names: p.slice(1, p.length - 2).join(' '), first_surname: p[p.length - 2], second_surname: p[p.length - 1] }
+  if (p.length === 3) return { first_name: p[0], first_surname: p[1], second_surname: p[2] }
+  return { first_name: p[0], first_surname: p[1] ?? p[0] }
+}
+
+const lastDay = (period: string) => {
+  const [y, m] = period.split('-').map(Number)
+  return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10)
+}
+
+export function payrollBody(run: PayrollRun, e: Employee, settings: InvoicingSettings, rangeId?: number | string) {
+  const [year, month] = run.period.split('-').map(Number)
+  const d = run.detail ?? { salary: e.salary, transportAid: e.transportAid, health: Math.round(e.salary * 0.04), pension: Math.round(e.salary * 0.04) }
+  const start = e.startDate.slice(0, 10)
+  const startedThisMonth = start.slice(0, 7) === run.period
+  const days = startedThisMonth ? Math.max(1, 30 - Number(start.slice(8, 10)) + 1) : 30
+  const bank = e.payMethod === 'transferencia' && e.bankName && e.accountNumber
+  return {
+    reference_code: run.id,
+    observation: `Nómina ${run.period} · ${settings.companyName ?? 'Lila Store'}`.slice(0, 250),
+    ...(rangeId ? { numbering_range_id: rangeId } : {}),
+    settlement_period: { month, year, payroll_period_code: '5' },
+    payment: bank
+      ? { payment_method_code: '47', bank_name: e.bankName, account_type: e.accountType ?? '2', account_number: e.accountNumber, payment_dates: [lastDay(run.period)] }
+      : { payment_method_code: '10', payment_dates: [lastDay(run.period)] },
+    worker: {
+      identification_document_code: ID_CODE[e.docType ?? 'CC'] ?? '13',
+      identification_number: e.docNumber.replace(/\D/g, ''),
+      ...splitName(e.name),
+      address: e.address?.trim() || 'Armenia, Quindío',
+      country_code: 'CO',
+      municipality_code: MUNICIPALITY[e.branch] ?? '63001',
+      has_integral_salary: false,
+      has_high_risk: false,
+      worker_type_code: '01',
+      worker_subtype: '00',
+      contract_type: e.contractType ?? '2',
+      employee_code: e.id.slice(0, 20),
+      salary: two(e.salary),
+      entry_date: start,
+      days_worked: days,
+    },
+    accruals: {
+      suel: { amount: two(d.salary) },
+      ...(d.transportAid > 0 ? { tra: [{ amount: two(d.transportAid), accrual_type_code: '1' }] } : {}),
+    },
+    deductions: {
+      salu: { amount: two(d.health), percentage: '4.00' },
+      pens: { amount: two(d.pension), percentage: '4.00' },
+    },
+  }
+}
+
+type PayrollAnswer = { status?: string; message?: string; data?: { payroll?: Record<string, unknown>; [k: string]: unknown } }
+
+export async function sendPayroll(env: Env, run: PayrollRun, e: Employee, settings: InvoicingSettings): Promise<FactusAnswer> {
+  try {
+    const j = await factusFetch<PayrollAnswer>(env, '/v2/payrolls', { method: 'POST', body: JSON.stringify(payrollBody(run, e, settings, settings.factusPayrollRangeId)) })
+    const d = (j.data?.payroll ?? j.data ?? {}) as { number?: string; cune?: string; is_validated?: boolean | number; status?: number | string }
+    const validated = d.is_validated === undefined ? !!d.cune : !!d.is_validated
+    return { status: validated ? 'aceptada' : 'pendiente', number: d.number, cufe: d.cune, message: validated ? undefined : (j.message ?? 'Factus recibió la nómina y está esperando a la DIAN') }
+  } catch (err) {
+    return failure(err)
+  }
 }
