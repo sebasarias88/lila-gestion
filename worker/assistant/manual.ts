@@ -128,6 +128,7 @@ Pantalla **Caja y cierre**. Muestra el turno abierto de la sede: ventas por medi
   2. Mientras cuentas ves **Total contado**, **Debería haber** (tócalo para ver el detalle) y una barra: verde **La caja cuadra**, roja **Faltan** o amarilla **Sobran**. Si no cuadra, revisa antes de cerrar: billetes mal contados, un gasto o una devolución en efectivo, un pago que no era en efectivo.
   3. Toca **Siguiente**: la dueña escribe cuánto se lleva (retiro) y qué queda de base para el día siguiente. Retirar pide el PIN de la dueña.
   4. Toca **Cerrar caja**. Queda registrado si cuadró, sobró o faltó; la diferencia queda como ajuste y el resumen le llega a la dueña por Telegram. La caja siguiente abre sola con la base que quedó.
+- **Abrir la caja / base del día**: la caja no se abre a mano, siempre está abierta. La base con la que arranca sale del cierre anterior (o de Configuración → Sedes el primer día). Si el efectivo que hay en el cajón al empezar no coincide, toca **Corregir base** en la tarjeta del turno, escribe lo contado y **Guardar base**. La vendedora puede hacerlo en su sede solo antes de la primera venta del turno; después solo la dueña. Queda en la auditoría.
 - **Cierres anteriores**: historial con ventas, contado, esperado, retiro, base y diferencia. Toca una fila para ver el detalle.`,
   },
   {
