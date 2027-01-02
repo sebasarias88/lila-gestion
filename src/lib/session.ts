@@ -48,6 +48,7 @@ type CartState = {
   setQty: (variantId: string, qty: number) => void
   setCustomPrice: (variantId: string, price: number, note?: string) => void
   setDiscount: (variantId: string, pct: number) => void
+  clearCustomPrice: (variantId: string) => void
   remove: (variantId: string) => void
   setPriceList: (p: PriceList) => void
   setCustomer: (id: string | null) => void
@@ -73,6 +74,7 @@ export const useCart = create<CartState>()(
       setQty: (variantId, qty) => set(s => ({ lines: s.lines.map(l => (l.variantId === variantId ? { ...l, qty: Math.max(1, qty) } : l)) })),
       setCustomPrice: (variantId, price, note) =>
         set(s => ({ lines: s.lines.map(l => (l.variantId === variantId ? { ...l, customPrice: price, note } : l)) })),
+      clearCustomPrice: variantId => set(s => ({ lines: s.lines.map(l => (l.variantId === variantId ? { ...l, customPrice: undefined } : l)) })),
       setDiscount: (variantId, pct) => set(s => ({ lines: s.lines.map(l => (l.variantId === variantId ? { ...l, discountPct: pct || undefined } : l)) })),
       remove: variantId => set(s => ({ lines: s.lines.filter(l => l.variantId !== variantId) })),
       setPriceList: priceList => set({ priceList }),

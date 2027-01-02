@@ -30,6 +30,7 @@ export function PosPage() {
   const [recentOpen, setRecentOpen] = useState(false)
   const [quoteOpen, setQuoteOpen] = useState(false)
   const [discountFor, setDiscountFor] = useState<string | null>(null)
+  const [priceFor, setPriceFor] = useState<string | null>(null)
   const [flash, setFlash] = useState<string | null>(null)
   const scanRef = useRef<HTMLInputElement>(null)
 
@@ -219,9 +220,16 @@ export function PosPage() {
                     </div>
                     {l.note && <div className="text-xs text-lila-700">{l.note}</div>}
                     {l.variantId !== 'p-fletes-v1' && (
-                      <button onClick={() => setDiscountFor(l.variantId)} className="mt-0.5 inline-flex items-center gap-0.5 text-xs font-bold text-ink-soft hover:text-lila-700 cursor-pointer">
-                        <Percent className="size-3" /> {l.discountPct ? 'Cambiar descuento' : 'Descuento'}
-                      </button>
+                      <div className="mt-0.5 flex flex-wrap gap-x-3">
+                        <button onClick={() => setDiscountFor(l.variantId)} className="inline-flex items-center gap-0.5 text-xs font-bold text-ink-soft hover:text-lila-700 cursor-pointer">
+                          <Percent className="size-3" /> {l.discountPct ? 'Cambiar descuento' : 'Descuento'}
+                        </button>
+                        {user?.role === 'owner' && (
+                          <button onClick={() => setPriceFor(l.variantId)} className="inline-flex items-center gap-0.5 text-xs font-bold text-ink-soft hover:text-lila-700 cursor-pointer">
+                            <Pencil className="size-3" /> Cambiar precio
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
                   <div className="flex items-center gap-1">
@@ -311,6 +319,7 @@ export function PosPage() {
       <FreightModal open={freightOpen} onClose={() => setFreightOpen(false)} />
       <DrawerModal open={drawerOpen} onClose={() => setDrawerOpen(false)} />
       {recentOpen && <RecentSales branch={branch} onClose={() => setRecentOpen(false)} />}
+      {priceFor && <PriceModal variantId={priceFor} label={lines.find(l => l.variantId === priceFor)?.name ?? ''} onClose={() => setPriceFor(null)} />}
       {discountFor && <DiscountModal variantId={discountFor} label={lines.find(l => l.variantId === discountFor)?.name ?? ''} onClose={() => setDiscountFor(null)} />}
       <QuoteModal open={quoteOpen} onClose={() => setQuoteOpen(false)} lines={lines} customerName={customer?.name ?? ''} />
     </div>
@@ -541,5 +550,59 @@ function DiscountModal({ variantId, label, onClose }: { variantId: string; label
         }}
       />
     </>
+  )
+}
+
+/** The owner types the price of a line for this sale only (the product's price doesn't change). */
+function PriceModal({ variantId, label, onClose }: { variantId: string; label: string; onClose: () => void }) {
+  const { user, branch } = useCurrentUser()
+  const cart = useCart()
+  const products = useProducts()
+  const found = products.data?.flatMap(p => p.variants).find(v => v.id === variantId)
+  const listPrice = cart.priceList === 'distribuidor' ? (found?.priceWholesale ?? 0) : (found?.priceRetail ?? 0)
+  const line = cart.lines.find(l => l.variantId === variantId)
+  const [price, setPrice] = useState(line?.customPrice ?? listPrice)
+  if (user?.role !== 'owner') return null
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Cambiar precio"
+      size="sm"
+      footer={
+        <>
+          {line?.customPrice !== undefined && (
+            <Button
+              variant="ghost"
+              className="mr-auto"
+              onClick={() => {
+                cart.clearCustomPrice(variantId)
+                toast.success('Volvió al precio de lista')
+                onClose()
+              }}
+            >
+              Volver al precio de lista
+            </Button>
+          )}
+          <Button
+            disabled={!(price > 0)}
+            onClick={() => {
+              cart.setCustomPrice(variantId, price, line?.note)
+              if (price < listPrice) void api.logDiscount({ userId: user.id, branch, product: `${label} (precio ${money(listPrice)} → ${money(price)})`, pct: Math.round((1 - price / listPrice) * 100), approvedBy: null })
+              toast.success(`Precio cambiado a ${money(price)}`)
+              onClose()
+            }}
+          >
+            Aplicar precio
+          </Button>
+        </>
+      }
+    >
+      <div className="mb-1 font-bold">{label}</div>
+      <p className="mb-3 text-sm text-ink-soft">
+        Precio de lista ({cart.priceList === 'distribuidor' ? 'distribuidor' : 'detal'}): <b>{money(listPrice)}</b>. El nuevo precio es solo para esta venta; el producto no cambia.
+      </p>
+      <MoneyInput label="Precio por unidad (con IVA)" value={price} onChange={setPrice} autoFocus />
+    </Modal>
   )
 }

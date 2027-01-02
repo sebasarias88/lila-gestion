@@ -7,7 +7,7 @@ import type { AuditEvent, AuditSeverity, BranchId, KardexType, Product } from '.
 type Columns = { at?: (o: any) => string; branch?: (o: any) => string | null; status?: (o: any) => string | null; ref?: (o: any) => string | null }
 
 export const COLLECTIONS = {
-  products: { ref: o => o.category },
+  products: { ref: o => o.category, status: o => (o.archived ? 'archivado' : null) },
   customers: { ref: o => o.docNumber },
   sales: { at: o => o.createdAt, branch: o => o.branch, status: o => o.dianStatus, ref: o => o.number },
   quotes: { at: o => o.createdAt, status: o => o.status, ref: o => o.number },
@@ -124,10 +124,11 @@ export class Store {
       cur[s.branch] = s.qty
       byVariant.set(s.variant_id, cur)
     }
-    for (const p of products) for (const v of p.variants) v.stock = byVariant.get(v.id) ?? { armenia: 0, quimbaya: 0 }
-    products.sort((a, b) => collator.compare(a.name, b.name))
-    this.products = products
-    return products
+    const live = products.filter(p => !p.archived)
+    for (const p of live) for (const v of p.variants) v.stock = byVariant.get(v.id) ?? { armenia: 0, quimbaya: 0 }
+    live.sort((a, b) => collator.compare(a.name, b.name))
+    this.products = live
+    return live
   }
 
   /**
@@ -136,7 +137,7 @@ export class Store {
    */
   async catalogRaw(): Promise<RawJson> {
     const [products, stock] = await Promise.all([
-      this.db.prepare('SELECT data FROM products').all<{ data: string }>(),
+      this.db.prepare("SELECT data FROM products WHERE status IS NULL OR status <> 'archivado'").all<{ data: string }>(),
       this.db.prepare('SELECT variant_id, branch, qty FROM stock WHERE qty <> 0').all<{ variant_id: string; branch: BranchId; qty: number }>(),
     ])
     const stockJson = stock.results.map(s => `["${s.variant_id}","${s.branch}",${s.qty}]`).join(',')

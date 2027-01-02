@@ -228,6 +228,22 @@ export const api = {
     for (const p of db.products) for (const v of p.variants) if (v.barcodes.includes(c)) return { product: p, variant: v }
     return null
   },
+  async deleteProduct(input: { productId: string; reason: string; userId?: string }) {
+    await wait(400)
+    const p = db.products.find(x => x.id === input.productId)
+    if (!p) throw new Error('Producto no encontrado')
+    let units = 0
+    for (const v of p.variants)
+      for (const b of ['armenia', 'quimbaya'] as BranchId[])
+        if (v.stock[b]) {
+          units += v.stock[b]
+          moveStock(v.id, b, -v.stock[b], 'ajuste', `Eliminado · ${input.reason}`, input.userId ?? 'u-diana')
+        }
+    db.products = db.products.filter(x => x.id !== p.id)
+    log(input.userId ?? 'u-diana', null, 'Producto eliminado', p.name)
+    save()
+    return { units }
+  },
   async addBarcode(variantId: string, code: string, userId: string) {
     await wait(250)
     const found = findVariant(variantId)

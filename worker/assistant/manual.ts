@@ -51,6 +51,7 @@ Pantalla **Vender** (en el menú).
 4. Ajusta cantidades con + y −, o escribe la cantidad. El botón de la caneca quita el producto.
 5. Para cobrar envío: **Agregar fletes / domicilio**, escribe el valor y la observación.
 - **Descuento**: debajo de cada producto de la venta está el botón **Descuento**. Elige el porcentaje. Cada vendedora puede dar hasta su límite (normalmente 5%); más que eso pide el **PIN de la dueña** y queda en auditoría.
+- **Cambiar precio** (solo la dueña): debajo de cada producto de la venta. Escribe el precio por unidad para esa venta (el producto no cambia) y **Aplicar precio**; en la factura sale "Precio cambiado (lista …)". **Volver al precio de lista** lo quita. Reemplaza promociones y descuentos de esa línea.
 - Los productos en promoción (por ejemplo, por vencimiento) ya salen con el precio rebajado y la etiqueta −%.
 6. Toca **Cobrar**.
 - Todas las ventas salen con **Factura electrónica**: a nombre del cliente si da sus datos, o a **Consumidor final** (CC 222222222222) si no. No se usa tiquete POS. Solo si la contadora lo autoriza, la dueña puede activar en Configuración la opción **Sin doc. electrónico** (comprobante interno que no va a la DIAN).`,
@@ -149,6 +150,8 @@ Pantalla **Clientes y fiados**.
 Pantalla **Inventario**: existencias de cada producto y variante en **Armenia** y **Quimbaya**, precios Detal y Distribuidor y vencimientos.
 - Filtros: **Todas las marcas** (elige una marca, por ejemplo Trendy, y salen todos sus productos y variantes; la lista tiene buscador), **Todas las categorías**, stock por sede (**Con stock en Armenia**, **Con stock en Quimbaya**, **Sin stock en ninguna sede**) y **Todos**, **Bajo stock** (por debajo del mínimo), **Por vencer** (60 días o menos). Se combinan entre sí y con el buscador. **Limpiar filtros** los quita.
 - **Duplicados**: muestra juntos los productos que comparten un código de barras o que tienen exactamente el mismo nombre, con la razón. Sirve para corregirlos: toca **Editar** y quita el código que sobra o une los productos.
+- **Varios códigos de barras**: en **Editar**, cada variante (también la "Única" de un producto sin variaciones) tiene su cuadro de códigos: escanea o escribe un código y Enter para agregarlo, la **×** lo quita. Cualquiera de los códigos sirve para venderlo. Luego **Guardar**.
+- **Eliminar producto** (solo la dueña): en **Editar**, abajo a la izquierda. Deja de salir en el inventario y la caja, sus códigos quedan libres y, si tenía unidades, salen del inventario como ajuste en el Kardex. Las ventas y reportes anteriores no cambian. Si es un duplicado con unidades, primero pásalas al producto bueno con Ajuste de inventario.
 - **+ código**: agrega otro código de barras a una variante (por ejemplo cuando el proveedor cambia el empaque). Un producto puede tener todos los códigos que necesite.
 - **Etiquetas**: imprime etiquetas con el nombre, el precio y el código de barras de los productos de la lista.
 - **Kardex**: todos los movimientos de esa variante (inventario inicial, ventas, compras, traslados, devoluciones, ajustes) con fecha, sede, documento, persona y saldo. Sirve para saber "para dónde se fueron" las unidades.`,
