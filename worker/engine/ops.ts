@@ -516,6 +516,36 @@ export const ops = {
     await s.commit()
   },
   /**
+   * Deletes a product (duplicates, products no longer sold). It leaves the catalog and the
+   * register, its units leave the inventory as an adjustment in the Kardex and its barcodes are
+   * freed for another product. Old sales, purchases and reports keep its name: nothing is erased
+   * from the history.
+   */
+  async deleteProduct(ctx: Ctx, input: { productId: string; reason: string }) {
+    ownerOnly(ctx)
+    const s = ctx.store
+    const p = (await s.get<Product>('products', input.productId)) ?? fail('Producto no encontrado')
+    if (p.archived) fail('Este producto ya estaba eliminado')
+    if (p.isService) fail('Este concepto no se puede eliminar')
+    const reason = input.reason?.trim() || 'Producto eliminado'
+    let units = 0
+    for (const v of p.variants) {
+      const found = await s.findVariant(v.id)
+      for (const branch of ['armenia', 'quimbaya'] as BranchId[]) {
+        const qty = found?.variant.stock[branch] ?? 0
+        if (qty !== 0) {
+          s.moveStock(v.id, branch, -qty, 'ajuste', `Eliminado · ${reason}`, ctx.user.id)
+          units += qty
+        }
+      }
+      s.raw(s.db.prepare('DELETE FROM barcodes WHERE variant_id = ?').bind(v.id))
+    }
+    s.put('products', { ...p, archived: true, archivedAt: now(), variants: p.variants.map(v => ({ ...v, barcodes: [] })) })
+    s.log(ctx.user.id, null, 'Producto eliminado', `${p.name}${units ? ` · ${units} unidades salieron del inventario` : ''} · ${reason}`, 'warning')
+    await s.commit()
+    return { units }
+  },
+  /**
    * Bulk catalog load (migration from Alegra). Sent in chunks of up to 150 products.
    * Existing products keep their stock; new variants start with the stock in the file.
    */

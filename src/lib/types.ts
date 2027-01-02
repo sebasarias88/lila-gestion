@@ -49,6 +49,9 @@ export type Product = {
   taxRate: number
   isService?: boolean
   variants: Variant[]
+  /** Deleted by the owner: hidden from the catalog and the register; old sales keep its name. */
+  archived?: boolean
+  archivedAt?: string
 }
 
 export type Customer = {

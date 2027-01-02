@@ -20,19 +20,28 @@ export function priceCart(lines: CartLine[], products: Product[], priceList: Pri
     if (!found) return []
     const { product, variant } = found
     const listPrice = priceList === 'distribuidor' ? variant.priceWholesale : variant.priceRetail
-    const promo = activePromo(variant)
-    const discount = (promo ? 1 - promo / 100 : 1) * (l.discountPct ? 1 - l.discountPct / 100 : 1)
-    const notes = [l.note, promo ? `Promoción ${promo}%` : '', l.discountPct ? `Descuento ${l.discountPct}%` : ''].filter(Boolean).join(' · ')
+    // The owner can type another price at the register: it replaces promotions and discounts.
+    const typed = !product.isService && l.customPrice !== undefined
+    const promo = typed ? 0 : activePromo(variant)
+    const discount = (promo ? 1 - promo / 100 : 1) * (l.discountPct && !typed ? 1 - l.discountPct / 100 : 1)
+    const notes = [
+      l.note,
+      typed ? `Precio cambiado (lista ${listPrice.toLocaleString('es-CO')})` : '',
+      promo ? `Promoción ${promo}%` : '',
+      l.discountPct && !typed ? `Descuento ${l.discountPct}%` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ')
     return [
       {
         variantId: variant.id,
         name: variantLabel(product, variant.name),
         qty: l.qty,
-        unitPrice: product.isService ? (l.customPrice ?? 0) : Math.round(listPrice * discount),
+        unitPrice: product.isService || typed ? Math.round(l.customPrice ?? 0) : Math.round(listPrice * discount),
         taxRate: product.taxRate,
         unitCost: variant.cost,
         note: notes || undefined,
-        discountPct: l.discountPct,
+        discountPct: typed ? undefined : l.discountPct,
       },
     ]
   })

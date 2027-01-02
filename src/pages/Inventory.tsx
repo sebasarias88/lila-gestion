@@ -454,6 +454,8 @@ function ProductModal({ initial, onClose }: { initial: Product | null; onClose: 
   const setV = (i: number, patch: Partial<Variant>) => setP({ ...p, variants: p.variants.map((v, j) => (j === i ? { ...v, ...patch } : v)) })
   const num = (s: string) => Number(s.replace(/\D/g, '')) || 0
   const valid = p.name.trim() && p.variants.length > 0 && p.variants.every(v => v.name.trim() && v.priceRetail > 0)
+  const [deleting, setDeleting] = useState(false)
+  if (deleting && initial) return <DeleteProductModal product={initial} onClose={() => setDeleting(false)} onDeleted={onClose} />
   return (
     <Modal
       open
@@ -462,6 +464,11 @@ function ProductModal({ initial, onClose }: { initial: Product | null; onClose: 
       title={initial ? `Editar · ${initial.name}` : 'Nuevo producto'}
       footer={
         <>
+          {initial && !initial.isService && (
+            <Button variant="ghost" className="mr-auto text-bad" icon={<Trash2 className="size-4" />} onClick={() => setDeleting(true)}>
+              Eliminar producto
+            </Button>
+          )}
           <Button variant="secondary" onClick={onClose}>
             Cancelar
           </Button>
@@ -513,9 +520,8 @@ function ProductModal({ initial, onClose }: { initial: Product | null; onClose: 
             <div key={v.id} className="rounded-2xl border border-line p-3">
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
                 <Input label="Variante (tono, tamaño…)" value={v.name} onChange={e => setV(i, { name: e.target.value })} />
-                <div className="flex items-end gap-1.5">
-                  <Input className="min-w-0 flex-1" label="Código de barras" value={v.barcodes.join(', ')} onChange={e => setV(i, { barcodes: e.target.value.split(/[,\s]+/).filter(Boolean) })} />
-                  <ScanButton className="h-10 shrink-0 px-2.5" onCode={c => setV(i, { barcodes: [...new Set([...v.barcodes, c.trim()])] })} />
+                <div className="sm:col-span-2 lg:col-span-6">
+                  <BarcodeChips codes={v.barcodes} onChange={barcodes => setV(i, { barcodes })} />
                 </div>
                 <Input
                   label="Precio detal (con IVA)"
@@ -557,6 +563,106 @@ function ProductModal({ initial, onClose }: { initial: Product | null; onClose: 
           )
         })}
       </div>
+    </Modal>
+  )
+}
+
+/**
+ * Every barcode of a variant as chips: scan or type one and press Enter to add it, ✕ to remove
+ * it. A product without variations can have as many codes as its packages have had.
+ */
+function BarcodeChips({ codes, onChange }: { codes: string[]; onChange: (codes: string[]) => void }) {
+  const [draft, setDraft] = useState('')
+  const add = (raw: string) => {
+    const news = raw.split(/[,\s]+/).map(c => c.trim()).filter(Boolean)
+    if (!news.length) return
+    onChange([...new Set([...codes, ...news])])
+    setDraft('')
+  }
+  return (
+    <div>
+      <div className="mb-1 text-sm font-bold">Códigos de barras {codes.length > 1 && <span className="font-normal text-ink-soft">({codes.length})</span>}</div>
+      <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-line bg-white p-1.5 focus-within:border-lila-400">
+        {codes.map(c => (
+          <span key={c} className="pop-in inline-flex items-center gap-1 rounded-lg bg-lila-50 px-2 py-1 font-mono text-xs text-lila-800">
+            <Barcode className="size-3.5" />
+            {c}
+            <button type="button" aria-label={`Quitar el código ${c}`} onClick={() => onChange(codes.filter(x => x !== c))} className="ml-0.5 rounded p-0.5 text-ink-soft hover:bg-white hover:text-bad cursor-pointer">
+              ×
+            </button>
+          </span>
+        ))}
+        <input
+          value={draft}
+          onChange={e => setDraft(e.target.value)}
+          onKeyDown={e => {
+            if (e.key === 'Enter' || e.key === ',') {
+              e.preventDefault()
+              add(draft)
+            }
+          }}
+          onBlur={() => add(draft)}
+          placeholder={codes.length ? 'Agregar otro código…' : 'Escanea o escribe el código y Enter'}
+          className="h-8 min-w-44 flex-1 bg-transparent px-1.5 text-sm outline-none"
+        />
+        <ScanButton className="h-8 shrink-0 px-2" onCode={c => add(c)} />
+      </div>
+      <p className="mt-1 text-xs text-ink-soft">Puedes poner varios códigos al mismo producto (por ejemplo, cuando el proveedor cambia el empaque). Cualquiera de ellos sirve para venderlo.</p>
+    </div>
+  )
+}
+
+/** Deleting a product: its units leave the inventory as an adjustment; old sales keep its name. */
+function DeleteProductModal({ product, onClose, onDeleted }: { product: Product; onClose: () => void; onDeleted: () => void }) {
+  const { user } = useCurrentUser()
+  const [reason, setReason] = useState('')
+  const del = useAction(api.deleteProduct, [qk.products, qk.audit])
+  const arm = product.variants.reduce((a, v) => a + v.stock.armenia, 0)
+  const qui = product.variants.reduce((a, v) => a + v.stock.quimbaya, 0)
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      size="sm"
+      title="Eliminar producto"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button
+            variant="danger"
+            loading={del.isPending}
+            onClick={async () => {
+              try {
+                await del.mutateAsync({ productId: product.id, reason: reason.trim() || 'Producto eliminado', userId: user?.id })
+                toast.success(`${product.name} eliminado`)
+                onDeleted()
+              } catch (e) {
+                toast.error((e as Error).message)
+              }
+            }}
+          >
+            Sí, eliminar
+          </Button>
+        </>
+      }
+    >
+      <div className="mb-2 font-bold">{product.name}</div>
+      <ul className="mb-3 list-disc space-y-1 pl-5 text-sm text-ink-soft">
+        <li>Deja de aparecer en el inventario y en la caja.</li>
+        <li>Sus códigos de barras quedan libres para ponérselos a otro producto.</li>
+        {arm + qui !== 0 ? (
+          <li className="font-bold text-warn">
+            Tiene {arm} en Armenia y {qui} en Quimbaya: esas unidades salen del inventario como ajuste (queda en el Kardex).
+          </li>
+        ) : (
+          <li>No tiene unidades en ninguna sede.</li>
+        )}
+        <li>Las ventas, compras y reportes anteriores no cambian.</li>
+      </ul>
+      <p className="mb-3 text-xs text-ink-soft">Si es un duplicado con unidades, primero pasa esas unidades al producto bueno con Ajuste de inventario.</p>
+      <Input label="Motivo" value={reason} onChange={e => setReason(e.target.value)} placeholder="Ej.: duplicado de otro producto" />
     </Modal>
   )
 }
