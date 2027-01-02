@@ -39,6 +39,15 @@ export function InventoryPage() {
   const [labelsOpen, setLabelsOpen] = useState(false)
   const [editing, setEditing] = useState<Product | 'new' | null>(null)
   const [shown, setShown] = useState(150)
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [bulkDeleting, setBulkDeleting] = useState(false)
+  const toggle = (id: string) =>
+    setSelected(cur => {
+      const next = new Set(cur)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
   const [brand, setBrand] = useState<string>('')
   const [category, setCategory] = useState<string>('')
   const [stockIn, setStockIn] = useState<StockFilter>('todas')
@@ -69,8 +78,8 @@ export function InventoryPage() {
     const term = norm(q)
     const out = listed
       .filter(({ p, v }) => !term || norm(`${p.name} ${p.brand} ${p.category} ${v.name} ${v.barcodes.join(' ')}`).includes(term))
-      .filter(({ p }) => !brand || p.brand === brand)
-      .filter(({ p }) => !category || p.category === category)
+      .filter(({ p }) => !brand || !brands.includes(brand) || p.brand === brand)
+      .filter(({ p }) => !category || !categories.includes(category) || p.category === category)
       .filter(({ v }) =>
         stockIn === 'armenia' ? v.stock.armenia > 0 : stockIn === 'quimbaya' ? v.stock.quimbaya > 0 : stockIn === 'sin' ? v.stock.armenia <= 0 && v.stock.quimbaya <= 0 : true,
       )
@@ -80,7 +89,7 @@ export function InventoryPage() {
     // Duplicates are shown next to each other.
     if (filter === 'duplicados') out.sort((a, b) => duplicates.get(a.v.id)!.group.localeCompare(duplicates.get(b.v.id)!.group))
     return out
-  }, [listed, q, filter, brand, category, stockIn, duplicates])
+  }, [listed, q, filter, brand, category, stockIn, duplicates, brands, categories])
   const filtered = !!(q || brand || category || stockIn !== 'todas' || filter !== 'todos')
 
   const all = (products.data ?? []).filter(p => !p.isService).flatMap(p => p.variants)
@@ -123,13 +132,13 @@ export function InventoryPage() {
           <div className="flex w-full flex-wrap items-center gap-2">
             <Select
               className="w-full sm:min-w-48 sm:flex-1"
-              value={brand || '__all'}
+              value={brand && brands.includes(brand) ? brand : '__all'}
               onChange={v => setBrand(v === '__all' ? '' : v)}
               options={[{ value: '__all', label: 'Todas las marcas' }, ...brands.map(b => ({ value: b, label: b, hint: `${listed.filter(r => r.p.brand === b).length} referencias` }))]}
             />
             <Select
               className="w-full sm:min-w-48 sm:flex-1"
-              value={category || '__all'}
+              value={category && categories.includes(category) ? category : '__all'}
               onChange={v => setCategory(v === '__all' ? '' : v)}
               options={[{ value: '__all', label: 'Todas las categorías' }, ...categories.map(c => ({ value: c, label: c }))]}
             />
@@ -180,13 +189,34 @@ export function InventoryPage() {
         {products.isLoading ? (
           <SkeletonRows rows={10} />
         ) : (
-          <Table head={['Producto', 'Códigos de barra', 'Armenia', 'Quimbaya', 'Detal', 'Distribuidor', isOwner ? 'Costo / margen' : '', 'Vencimiento', '']}>
+          <Table head={[
+            ...(isOwner
+              ? [
+                  <input
+                    key="all"
+                    type="checkbox"
+                    aria-label="Elegir todos los productos de la lista"
+                    title="Elegir todos los productos de la lista (con los filtros actuales)"
+                    className="size-4 accent-lila-600 cursor-pointer"
+                    checked={rows.length > 0 && rows.every(r => selected.has(r.p.id))}
+                    onChange={e => setSelected(e.target.checked ? new Set(rows.filter(r => !r.p.isService).map(r => r.p.id)) : new Set())}
+                  />,
+                ]
+              : []),
+            'Producto', 'Códigos de barra', 'Armenia', 'Quimbaya', 'Detal', 'Distribuidor', isOwner ? 'Costo / margen' : '', 'Vencimiento', '']}>
             {rows.slice(0, shown).map(({ p, v }) => {
               const lot = v.lots.slice().sort((a, b) => a.expiresAt.localeCompare(b.expiresAt))[0]
               const days = lot ? daysFromNow(lot.expiresAt) : null
               const margin = 1 - v.cost / (v.priceRetail / 1.19)
               return (
-                <tr key={v.id} className="hover:bg-lila-50/50">
+                <tr key={v.id} className={selected.has(p.id) ? 'bg-lila-50' : 'hover:bg-lila-50/50'}>
+                  {isOwner && (
+                    <td className="w-10 px-4 py-3">
+                      {!p.isService && (
+                        <input type="checkbox" aria-label={`Elegir ${variantLabel(p, v.name)}`} className="size-4 accent-lila-600 cursor-pointer" checked={selected.has(p.id)} onChange={() => toggle(p.id)} />
+                      )}
+                    </td>
+                  )}
                   <td className="px-4 py-3">
                     <div className="font-bold">{variantLabel(p, v.name)}</div>
                     <div className="text-xs text-ink-soft">
@@ -260,6 +290,29 @@ export function InventoryPage() {
           </div>
         )}
       </Card>
+      {isOwner && selected.size > 0 && (
+        <div className="pop-in fixed inset-x-0 bottom-0 z-30 border-t border-line bg-white/95 px-4 py-3 shadow-[0_-8px_24px_rgba(80,40,140,0.08)] backdrop-blur lg:left-64">
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3">
+            <div className="text-sm font-extrabold">{selected.size} productos elegidos</div>
+            <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>
+              Quitar selección
+            </Button>
+            <Button variant="danger" className="ml-auto" icon={<Trash2 className="size-4" />} onClick={() => setBulkDeleting(true)}>
+              Eliminar {selected.size} productos
+            </Button>
+          </div>
+        </div>
+      )}
+      {bulkDeleting && (
+        <BulkDeleteModal
+          products={(products.data ?? []).filter(p => selected.has(p.id))}
+          onClose={() => setBulkDeleting(false)}
+          onDeleted={() => {
+            setBulkDeleting(false)
+            setSelected(new Set())
+          }}
+        />
+      )}
       {editing && <ProductModal initial={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
       {kardexFor && <KardexModal p={kardexFor.p} v={kardexFor.v} onClose={() => setKardexFor(null)} />}
       {promoOpen && <PromoModal variants={rows.map(r => r.v)} onClose={() => setPromoOpen(false)} />}
@@ -663,6 +716,68 @@ function DeleteProductModal({ product, onClose, onDeleted }: { product: Product;
       </ul>
       <p className="mb-3 text-xs text-ink-soft">Si es un duplicado con unidades, primero pasa esas unidades al producto bueno con Ajuste de inventario.</p>
       <Input label="Motivo" value={reason} onChange={e => setReason(e.target.value)} placeholder="Ej.: duplicado de otro producto" />
+    </Modal>
+  )
+}
+
+/** Deletes many products at once (sent in groups of 40), with a progress bar. */
+function BulkDeleteModal({ products, onClose, onDeleted }: { products: Product[]; onClose: () => void; onDeleted: () => void }) {
+  const { user } = useCurrentUser()
+  const [reason, setReason] = useState('')
+  const [progress, setProgress] = useState<number | null>(null)
+  const del = useAction(api.deleteProducts, [qk.products, qk.audit])
+  const arm = products.reduce((a, p) => a + p.variants.reduce((b, v) => b + v.stock.armenia, 0), 0)
+  const qui = products.reduce((a, p) => a + p.variants.reduce((b, v) => b + v.stock.quimbaya, 0), 0)
+  const withStock = products.filter(p => p.variants.some(v => v.stock.armenia || v.stock.quimbaya)).length
+  const run = async () => {
+    setProgress(0)
+    try {
+      const ids = products.map(p => p.id)
+      for (let i = 0; i < ids.length; i += 40) {
+        await del.mutateAsync({ productIds: ids.slice(i, i + 40), reason: reason.trim() || 'Ya no se vende', userId: user?.id })
+        setProgress(Math.min(100, Math.round(((i + 40) / ids.length) * 100)))
+      }
+      toast.success(`${products.length} productos eliminados`)
+      onDeleted()
+    } catch (e) {
+      toast.error((e as Error).message)
+      setProgress(null)
+    }
+  }
+  return (
+    <Modal
+      open
+      onClose={progress === null ? onClose : () => undefined}
+      size="md"
+      title={`Eliminar ${products.length} productos`}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={progress !== null}>
+            Cancelar
+          </Button>
+          <Button variant="danger" loading={progress !== null} onClick={run}>
+            {progress !== null ? `Eliminando… ${progress}%` : 'Sí, eliminar'}
+          </Button>
+        </>
+      }
+    >
+      <ul className="mb-3 list-disc space-y-1 pl-5 text-sm text-ink-soft">
+        <li>Dejan de aparecer en el inventario y en la caja, y sus códigos quedan libres.</li>
+        {arm + qui !== 0 ? (
+          <li className="font-bold text-warn">
+            {withStock} de ellos tienen unidades ({arm} en Armenia y {qui} en Quimbaya): salen del inventario como ajuste (queda en el Kardex).
+          </li>
+        ) : (
+          <li>Ninguno tiene unidades.</li>
+        )}
+        <li>Las ventas, compras y reportes anteriores no cambian.</li>
+      </ul>
+      <div className="mb-3 max-h-40 overflow-auto rounded-xl bg-muted p-2 text-xs">
+        {products.map(p => (
+          <div key={p.id}>{p.name}</div>
+        ))}
+      </div>
+      <Input label="Motivo" value={reason} onChange={e => setReason(e.target.value)} placeholder="Ej.: ya no se vende" />
     </Modal>
   )
 }
