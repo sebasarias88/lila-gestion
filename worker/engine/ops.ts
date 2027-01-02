@@ -450,6 +450,43 @@ async function cashSummary(s: Store, session: CashSession) {
   }
 }
 
+/**
+ * Deletes products: they leave the catalog and the register, their units leave the inventory as
+ * an adjustment in the Kardex and their barcodes are freed. Old sales, purchases and reports keep
+ * their names: nothing is erased from the history.
+ */
+async function removeProducts(ctx: Ctx, productIds: string[], reasonIn: string) {
+  const s = ctx.store
+  const reason = reasonIn?.trim() || 'Producto eliminado'
+  const products: Product[] = []
+  for (const id of new Set(productIds)) {
+    const p = (await s.get<Product>('products', id)) ?? fail('Producto no encontrado')
+    if (p.isService) fail(`${p.name} no se puede eliminar`)
+    if (!p.archived) products.push(p)
+  }
+  await s.preloadVariants(products.flatMap(p => p.variants.map(v => v.id)))
+  let units = 0
+  for (const p of products) {
+    let own = 0
+    for (const v of p.variants) {
+      const found = await s.findVariant(v.id)
+      for (const branch of ['armenia', 'quimbaya'] as BranchId[]) {
+        const qty = found?.variant.stock[branch] ?? 0
+        if (qty !== 0) {
+          s.moveStock(v.id, branch, -qty, 'ajuste', `Eliminado · ${reason}`, ctx.user.id)
+          own += qty
+        }
+      }
+      s.raw(s.db.prepare('DELETE FROM barcodes WHERE variant_id = ?').bind(v.id))
+    }
+    units += own
+    s.put('products', { ...p, archived: true, archivedAt: now(), variants: p.variants.map(v => ({ ...v, barcodes: [] })) })
+    s.log(ctx.user.id, null, 'Producto eliminado', `${p.name}${own ? ` · ${own} unidades salieron del inventario` : ''} · ${reason}`, 'warning')
+  }
+  await s.commit()
+  return { products: products.length, units }
+}
+
 export async function openSession(s: Store, branch: BranchId, userId: string) {
   const { branches } = await settings(s)
   const session: CashSession = {
@@ -523,27 +560,15 @@ export const ops = {
    */
   async deleteProduct(ctx: Ctx, input: { productId: string; reason: string }) {
     ownerOnly(ctx)
-    const s = ctx.store
-    const p = (await s.get<Product>('products', input.productId)) ?? fail('Producto no encontrado')
-    if (p.archived) fail('Este producto ya estaba eliminado')
-    if (p.isService) fail('Este concepto no se puede eliminar')
-    const reason = input.reason?.trim() || 'Producto eliminado'
-    let units = 0
-    for (const v of p.variants) {
-      const found = await s.findVariant(v.id)
-      for (const branch of ['armenia', 'quimbaya'] as BranchId[]) {
-        const qty = found?.variant.stock[branch] ?? 0
-        if (qty !== 0) {
-          s.moveStock(v.id, branch, -qty, 'ajuste', `Eliminado · ${reason}`, ctx.user.id)
-          units += qty
-        }
-      }
-      s.raw(s.db.prepare('DELETE FROM barcodes WHERE variant_id = ?').bind(v.id))
-    }
-    s.put('products', { ...p, archived: true, archivedAt: now(), variants: p.variants.map(v => ({ ...v, barcodes: [] })) })
-    s.log(ctx.user.id, null, 'Producto eliminado', `${p.name}${units ? ` · ${units} unidades salieron del inventario` : ''} · ${reason}`, 'warning')
-    await s.commit()
-    return { units }
+    const r = await removeProducts(ctx, [input.productId], input.reason)
+    return { units: r.units }
+  },
+  /** Several products at once (from the inventory list, for example a whole brand). */
+  async deleteProducts(ctx: Ctx, input: { productIds: string[]; reason: string }) {
+    ownerOnly(ctx)
+    if (!input.productIds.length) fail('No elegiste productos')
+    if (input.productIds.length > 40) fail('Elimina máximo 40 productos por vez')
+    return removeProducts(ctx, input.productIds, input.reason)
   },
   /**
    * Bulk catalog load (migration from Alegra). Sent in chunks of up to 150 products.

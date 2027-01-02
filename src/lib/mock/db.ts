@@ -244,6 +244,11 @@ export const api = {
     save()
     return { units }
   },
+  async deleteProducts(input: { productIds: string[]; reason: string; userId?: string }) {
+    let units = 0
+    for (const productId of input.productIds) units += (await api.deleteProduct({ productId, reason: input.reason, userId: input.userId })).units
+    return { products: input.productIds.length, units }
+  },
   async addBarcode(variantId: string, code: string, userId: string) {
     await wait(250)
     const found = findVariant(variantId)

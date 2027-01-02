@@ -7,7 +7,7 @@ import { qk, useAction, useCustomers, useProducts } from '@/lib/queries'
 import { useCart, useCurrentUser } from '@/lib/session'
 import { activePromo, cartTotals, priceCart, variantLabel } from '@/lib/pricing'
 import { money, priceListName } from '@/lib/format'
-import type { DocType, PriceList, Product } from '@/lib/types'
+import type { DocType, PriceList, Product, SaleLine } from '@/lib/types'
 import { Badge, Button, Card, Input, Modal, MoneyInput, Segmented, Select, Skeleton, cx } from '@/components/ui'
 import { CustomerForm } from '@/components/CustomerForm'
 import { PinDialog } from '@/components/PinDialog'
@@ -30,7 +30,6 @@ export function PosPage() {
   const [recentOpen, setRecentOpen] = useState(false)
   const [quoteOpen, setQuoteOpen] = useState(false)
   const [discountFor, setDiscountFor] = useState<string | null>(null)
-  const [priceFor, setPriceFor] = useState<string | null>(null)
   const [flash, setFlash] = useState<string | null>(null)
   const scanRef = useRef<HTMLInputElement>(null)
 
@@ -216,7 +215,12 @@ export function PosPage() {
                   <div className="min-w-0 flex-1">
                     <div className="line-clamp-2 text-sm font-bold leading-snug">{l.name}</div>
                     <div className="text-xs text-ink-soft tabular">
-                      {money(l.unitPrice)} c/u {l.taxRate > 0 ? `· IVA ${l.taxRate}%` : '· sin IVA'}
+                      {user?.role === 'owner' && l.variantId !== 'p-fletes-v1' ? (
+                        <InlinePrice line={l} />
+                      ) : (
+                        money(l.unitPrice)
+                      )}{' '}
+                      c/u {l.taxRate > 0 ? `· IVA ${l.taxRate}%` : '· sin IVA'}
                     </div>
                     {l.note && <div className="text-xs text-lila-700">{l.note}</div>}
                     {l.variantId !== 'p-fletes-v1' && (
@@ -224,11 +228,7 @@ export function PosPage() {
                         <button onClick={() => setDiscountFor(l.variantId)} className="inline-flex items-center gap-0.5 text-xs font-bold text-ink-soft hover:text-lila-700 cursor-pointer">
                           <Percent className="size-3" /> {l.discountPct ? 'Cambiar descuento' : 'Descuento'}
                         </button>
-                        {user?.role === 'owner' && (
-                          <button onClick={() => setPriceFor(l.variantId)} className="inline-flex items-center gap-0.5 text-xs font-bold text-ink-soft hover:text-lila-700 cursor-pointer">
-                            <Pencil className="size-3" /> Cambiar precio
-                          </button>
-                        )}
+
                       </div>
                     )}
                   </div>
@@ -319,7 +319,6 @@ export function PosPage() {
       <FreightModal open={freightOpen} onClose={() => setFreightOpen(false)} />
       <DrawerModal open={drawerOpen} onClose={() => setDrawerOpen(false)} />
       {recentOpen && <RecentSales branch={branch} onClose={() => setRecentOpen(false)} />}
-      {priceFor && <PriceModal variantId={priceFor} label={lines.find(l => l.variantId === priceFor)?.name ?? ''} onClose={() => setPriceFor(null)} />}
       {discountFor && <DiscountModal variantId={discountFor} label={lines.find(l => l.variantId === discountFor)?.name ?? ''} onClose={() => setDiscountFor(null)} />}
       <QuoteModal open={quoteOpen} onClose={() => setQuoteOpen(false)} lines={lines} customerName={customer?.name ?? ''} />
     </div>
@@ -553,56 +552,58 @@ function DiscountModal({ variantId, label, onClose }: { variantId: string; label
   )
 }
 
-/** The owner types the price of a line for this sale only (the product's price doesn't change). */
-function PriceModal({ variantId, label, onClose }: { variantId: string; label: string; onClose: () => void }) {
+/**
+ * The owner taps the unit price of a line and types the price she gives this customer (for
+ * example $2.000 less): Enter or tapping outside applies it, Esc cancels. Only for this sale.
+ */
+function InlinePrice({ line }: { line: SaleLine }) {
   const { user, branch } = useCurrentUser()
   const cart = useCart()
   const products = useProducts()
-  const found = products.data?.flatMap(p => p.variants).find(v => v.id === variantId)
-  const listPrice = cart.priceList === 'distribuidor' ? (found?.priceWholesale ?? 0) : (found?.priceRetail ?? 0)
-  const line = cart.lines.find(l => l.variantId === variantId)
-  const [price, setPrice] = useState(line?.customPrice ?? listPrice)
-  if (user?.role !== 'owner') return null
+  const [draft, setDraft] = useState<string | null>(null)
+  const cartLine = cart.lines.find(l => l.variantId === line.variantId)
+  const variant = products.data?.flatMap(p => p.variants).find(v => v.id === line.variantId)
+  const listPrice = cart.priceList === 'distribuidor' ? (variant?.priceWholesale ?? 0) : (variant?.priceRetail ?? 0)
+  const changed = cartLine?.customPrice !== undefined
+  const apply = () => {
+    const price = Number((draft ?? '').replace(/\D/g, ''))
+    setDraft(null)
+    if (!(price > 0) || price === line.unitPrice) return
+    cart.setCustomPrice(line.variantId, price, cartLine?.note)
+    if (price < listPrice && user) void api.logDiscount({ userId: user.id, branch, product: `${line.name} (precio ${money(listPrice)} → ${money(price)})`, pct: Math.round((1 - price / listPrice) * 100), approvedBy: null })
+  }
+  if (draft !== null)
+    return (
+      <input
+        autoFocus
+        inputMode="numeric"
+        value={draft ? Number(draft.replace(/\D/g, '') || 0).toLocaleString('es-CO') : ''}
+        onFocus={e => e.target.select()}
+        onChange={e => setDraft(e.target.value.replace(/\D/g, ''))}
+        onKeyDown={e => {
+          if (e.key === 'Enter') apply()
+          if (e.key === 'Escape') setDraft(null)
+        }}
+        onBlur={apply}
+        aria-label="Nuevo precio por unidad"
+        className="w-24 rounded-md border border-lila-400 bg-white px-1.5 py-0.5 text-xs font-bold text-ink outline-none ring-2 ring-lila-100"
+      />
+    )
   return (
-    <Modal
-      open
-      onClose={onClose}
-      title="Cambiar precio"
-      size="sm"
-      footer={
-        <>
-          {line?.customPrice !== undefined && (
-            <Button
-              variant="ghost"
-              className="mr-auto"
-              onClick={() => {
-                cart.clearCustomPrice(variantId)
-                toast.success('Volvió al precio de lista')
-                onClose()
-              }}
-            >
-              Volver al precio de lista
-            </Button>
-          )}
-          <Button
-            disabled={!(price > 0)}
-            onClick={() => {
-              cart.setCustomPrice(variantId, price, line?.note)
-              if (price < listPrice) void api.logDiscount({ userId: user.id, branch, product: `${label} (precio ${money(listPrice)} → ${money(price)})`, pct: Math.round((1 - price / listPrice) * 100), approvedBy: null })
-              toast.success(`Precio cambiado a ${money(price)}`)
-              onClose()
-            }}
-          >
-            Aplicar precio
-          </Button>
-        </>
-      }
-    >
-      <div className="mb-1 font-bold">{label}</div>
-      <p className="mb-3 text-sm text-ink-soft">
-        Precio de lista ({cart.priceList === 'distribuidor' ? 'distribuidor' : 'detal'}): <b>{money(listPrice)}</b>. El nuevo precio es solo para esta venta; el producto no cambia.
-      </p>
-      <MoneyInput label="Precio por unidad (con IVA)" value={price} onChange={setPrice} autoFocus />
-    </Modal>
+    <span className="inline-flex items-center gap-1">
+      <button
+        type="button"
+        title="Toca para cambiar el precio de esta venta"
+        onClick={() => setDraft(String(line.unitPrice))}
+        className="inline-flex items-center gap-0.5 rounded-md border border-dashed border-lila-300 px-1 font-bold text-lila-700 hover:bg-lila-50 cursor-pointer"
+      >
+        {money(line.unitPrice)} <Pencil className="size-3" />
+      </button>
+      {changed && (
+        <button type="button" title={`Volver al precio de lista (${money(listPrice)})`} onClick={() => cart.clearCustomPrice(line.variantId)} className="text-ink-soft hover:text-lila-700 cursor-pointer">
+          ↺ {money(listPrice)}
+        </button>
+      )}
+    </span>
   )
 }
